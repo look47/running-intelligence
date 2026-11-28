@@ -78,7 +78,14 @@ summary{cursor:pointer;color:#8db8ff}
 .week-label{font-size:10px;color:#9aa5b4;white-space:nowrap;margin-top:6px}.week-selected{border-color:#394454;background:#13171c}
 .week-activities{display:flex;flex-direction:column;gap:6px;margin-top:10px}.week-run{padding:7px 9px!important;background:#1c222a!important;border:1px solid #333c48!important;color:#dce2e9!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#76869b!important}
 .intensity-table{width:100%;table-layout:fixed;text-align:center;margin-top:10px}.intensity-table th{font-size:11px;color:#9aa5b4;text-transform:uppercase}.intensity-table td{font-size:18px;font-weight:650}
-@media(max-width:760px){.dashboard-top{grid-template-columns:1fr}.feature-card{min-height:0}}
+.year-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.month-tile{min-height:102px;text-align:left;padding:13px;background:#1b222b;border:1px solid #303b48;color:#e8eaed;transition:background .15s,border-color .15s,transform .15s}
+.month-tile:hover{background:#222d39;border:1px solid #7291b8;transform:translateY(-2px)}.month-tile.selected{background:#263545;border:1px solid #8db8ff}
+.month-name{font-size:12px;color:#aab6c5;text-transform:uppercase;letter-spacing:.06em}.month-km{display:block;font-size:22px;font-weight:700;margin-top:8px}.month-count{display:block;font-size:12px;color:#9aa5b4;margin-top:1px}
+.year-activities{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.year-run{display:block;padding:9px 11px;background:#1c222a;border:1px solid #333c48;border-radius:8px;color:#dce2e9;text-decoration:none}.year-run:hover{border-color:#8db8ff}
+.sync-footer{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:36px;padding-top:16px;border-top:1px solid #29313c}
+@media(max-width:760px){.dashboard-top{grid-template-columns:1fr}.feature-card{min-height:0}.year-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:480px){.year-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.month-tile{min-height:88px;padding:10px}.month-km{font-size:19px}}
 @media(max-width:560px){.week-chart-layout{grid-template-columns:30px minmax(0,1fr);gap:5px}.week-chart,.week-axis{height:190px}.week-chart{gap:3px;padding-inline:2px}.week-label{font-size:9px}.week-column:nth-child(even) .week-label{visibility:hidden}.week-segment{width:min(100%,22px)}}
 `;
 
@@ -106,6 +113,7 @@ export default function Dashboard() {
   const [selectedMonth, setSelectedMonth] = useState("");
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const [selectedWeekRun, setSelectedWeekRun] = useState<string | null>(null);
+  const [selectedYearMonth, setSelectedYearMonth] = useState<number | null>(null);
   const paceRange = useRef({ min: "4:25", max: "4:45" });
   paceRange.current = { min: paceMin, max: paceMax };
 
@@ -289,24 +297,10 @@ export default function Dashboard() {
           }}
         >
           <div>
-            <h1 style={{ margin: "0 0 4px" }}>Running Intelligence</h1>
-            <div className="muted">
-              Ultimo sync:{" "}
-              {data.lastSync
-                ? `${date(data.lastSync.started_at)} · ${data.lastSync.status}`
-                : "mai"}{" "}
-              · FC max: {data.maxHr ?? "—"}
-            </div>
-            <div className="muted">
-              Storico Garmin: {data.backfill?.status === "done" ? "completo" : data.backfill ? `in corso · ${data.backfill.imported} attività elaborate` : "non ancora importato"} · {data.dataQuality?.runsImported ?? 0} corse disponibili
-            </div>
+            <h1 style={{ margin: "0 0 4px" }}>{data.displayName || "Running Intelligence"}</h1>
+            <div className="muted">Running Intelligence</div>
           </div>
-          <button disabled={busy} onClick={() => void sync()}>
-            {busy ? "Attendi…" : "Sincronizza Garmin"}
-          </button>
         </header>
-
-        {syncMessage && <p className="muted">{syncMessage}</p>}
 
         <div className="dashboard-top">
           <section className="card feature-card workout-card">
@@ -396,6 +390,12 @@ export default function Dashboard() {
           </div>
 
           <div className="card">
+            <div className="label">Km totali</div>
+            <div className="value">{num(data.allTime?.km)} km</div>
+            <div className="muted">{data.allTime?.firstRun ? `Prima corsa · ${date(data.allTime.firstRun)}` : "Nessuna corsa importata"}</div>
+          </div>
+
+          <div className="card">
             <div className="label">Distribuzione km per FC media</div>
             <table className="intensity-table" aria-label="Chilometri per intensità cardiaca"><thead><tr><th>Facile</th><th>Moderato</th><th>Soglia</th></tr></thead><tbody><tr><td>{num(data.intensityKm28d.easy)} km</td><td>{num(data.intensityKm28d.moderate)} km</td><td>{num(data.intensityKm28d.threshold)} km</td></tr></tbody></table>
             <div className="muted">
@@ -433,6 +433,27 @@ export default function Dashboard() {
             </div> : <p className="muted">Nessuna corsa in questo intervallo.</p>}
           </div>
           <div className="muted" style={{ marginTop: 10 }}>Ogni segmento colorato rappresenta una corsa. Selezionalo per i dettagli.</div>
+        </section>
+
+
+        <h2 id="anno">Quest’anno · {data.yearly?.year}</h2>
+        <section className="card">
+          <div className="label">Chilometri corsi mese per mese · clicca un mese per vedere le corse</div>
+          <div className="year-grid" role="group" aria-label={`Chilometri corsi nel ${data.yearly?.year}, mese per mese`}>
+            {(data.yearly?.months ?? []).map((m: any) => {
+              const monthName = new Date(Number(data.yearly.year), m.month, 1).toLocaleDateString("it-IT", { month: "long" });
+              return <button key={m.month} className={`month-tile${selectedYearMonth === m.month ? " selected" : ""}`} aria-pressed={selectedYearMonth === m.month} onClick={() => setSelectedYearMonth(selectedYearMonth === m.month ? null : m.month)}>
+                <span className="month-name">{monthName}</span><span className="month-km">{num(m.km)} km</span><span className="month-count">{m.count} {m.count === 1 ? "corsa" : "corse"}</span>
+              </button>;
+            })}
+          </div>
+          {selectedYearMonth != null && (() => {
+            const month = data.yearly.months[selectedYearMonth];
+            const monthName = new Date(Number(data.yearly.year), selectedYearMonth, 1).toLocaleDateString("it-IT", { month: "long" });
+            return <div className="card week-selected" style={{ margin: "14px 0 0" }}><div className="label">{monthName} · {num(month.km)} km · {month.count} corse</div>
+              {month.sessions.length ? <div className="year-activities">{month.sessions.map((a: any) => <a className="year-run" key={a.id} href={`https://connect.garmin.com/modern/activity/${encodeURIComponent(a.id)}`} target="_blank" rel="noreferrer">{date(a.startTime)} · {a.activityName} · {num(a.distanceM / 1000)} km · {fmtPace(a)} ↗</a>)}</div> : <p className="muted">Nessuna corsa registrata in questo mese.</p>}
+            </div>;
+          })()}
         </section>
 
         <section id="pace-analysis">
@@ -562,11 +583,12 @@ export default function Dashboard() {
           </table>
         </section>
 
-        <p className="muted">
-          Dati Garmin a livello di attività. Recupero giornaliero, HRV,
-          sonno e analisi battito-per-battito non sono esposti da questa
-          versione del backend. <a href="/admin">Strumenti amministrativi</a>
-        </p>
+        <footer className="sync-footer">
+          <div><div className="label">Garmin · {data.backfill?.status === "done" ? "storico completo" : data.backfill ? `importazione storico in corso · ${data.backfill.imported} attività elaborate` : "stato storico non disponibile"}</div>
+            <div className="muted">{data.dataQuality?.runsImported ?? 0} corse · ultimo sync {data.lastSync ? `${date(data.lastSync.started_at)} · ${data.lastSync.status}` : "mai"}{syncMessage ? ` · ${syncMessage}` : ""}</div>
+          </div>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}><a href="/admin">Strumenti</a><button disabled={busy} onClick={() => void sync()}>{busy ? "Attendi…" : "Sincronizza Garmin"}</button></div>
+        </footer>
       </main>
     </>
   );
