@@ -300,6 +300,20 @@ export default function Dashboard() {
           </button>
         </header>
 
+        <h2>Allenamento suggerito</h2>
+        <section className="card">
+          <div className="value" style={{ fontSize: 20 }}>
+            {data.fallbackWorkout?.title ?? "Dati insufficienti"}
+          </div>
+          <p>
+            {data.fallbackWorkout?.detail ??
+              "Non è disponibile un suggerimento."}
+          </p>
+          <div className="muted">
+            {data.fallbackWorkout?.reason ?? ""} · Suggerimento automatico basato sui riepiloghi delle attività.
+          </div>
+        </section>
+
         <a href="/previsioni" className="card clickcard" style={{ display: "block", marginTop: 14 }}>
           <div className="label">Previsioni di gara</div>
           <div className="value" style={{ fontSize: 20 }}>Apri le stime da 1 a 42 km →</div>
@@ -309,7 +323,7 @@ export default function Dashboard() {
         {syncMessage && <p className="muted">{syncMessage}</p>}
 
         {data.activeRace && (
-          <section className="card">
+          <section className="card" style={{ maxWidth: 680 }}>
             <div className="label">
               Prossima gara · {data.activeRace.name}
             </div>
@@ -396,20 +410,6 @@ export default function Dashboard() {
             </div> : <p className="muted">Nessuna corsa in questo intervallo.</p>}
           </div>
           <div className="muted" style={{ marginTop: 10 }}>Ogni segmento colorato rappresenta una corsa. Selezionalo per i dettagli.</div>
-        </section>
-
-        <h2>Allenamento suggerito</h2>
-        <section className="card">
-          <div className="value" style={{ fontSize: 20 }}>
-            {data.fallbackWorkout?.title ?? "Dati insufficienti"}
-          </div>
-          <p>
-            {data.fallbackWorkout?.detail ??
-              "Non è disponibile un suggerimento."}
-          </p>
-          <div className="muted">
-            {data.fallbackWorkout?.reason ?? ""} · Suggerimento automatico basato sui riepiloghi delle attività.
-          </div>
         </section>
 
         <h2>Previsioni di gara</h2>
