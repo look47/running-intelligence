@@ -36,7 +36,7 @@ export default function PredictionsPage() {
   return <><style>{styles}</style><main className="wrap">
     <nav className="nav"><a href="/">← Dashboard</a><a href="/#pace-analysis">Analisi del passo</a><a href="#sessions">Corse considerate</a><a href="#method">Metodo e affidabilità</a></nav>
     <h1>Previsioni di gara</h1>
-    <p className="muted">Sei distanze calcolate sulle corse degli ultimi 84 giorni · {count} attività · periodo: {period}</p>
+    <p className="muted">Una curva unica da un’ancora recente · {count} attività · periodo: {period}</p>
     {!data && <section className="card">{error}{!key && <> <a href="/">Vai alla dashboard per accedere.</a></>}</section>}
     {data && <>
       <div className="grid">{predictions.map((item: any) => {
@@ -55,12 +55,12 @@ export default function PredictionsPage() {
       })}</div>
       <section id="method" className="card">
         <h2>Come leggere queste stime</h2>
-        <p>La stima centrale applica la formula di Riegel alla corsa recente con il passo medio più veloce. Per 30 e 42 km usa una proiezione più prudente. La fascia è circa ±0,5% attorno al tempo centrale.</p>
+        <p>Il sistema converte le corse recenti in tempi equivalenti sulla mezza maratona e sceglie l’ancora più forte; quando c’è, dà priorità a una prova di almeno 10 km. Da quell’unica ancora ricava 1, 5, 10, 21, 30 e 42 km con la formula di Riegel: esponente 1,06 fino alla mezza e 1,07 sulle distanze più lunghe. Così il passo previsto è più rapido sulle distanze brevi e rallenta con la distanza, senza scegliere una corsa diversa per ogni riga. La fascia è ±0,5% attorno al tempo centrale.</p>
         <p>L’indice di affidabilità (0–100) considera vicinanza e recenza della corsa di riferimento, attività disponibili e volume settimanale. Alta ≥75 · media ≥55 · bassa &lt;55. Apri la corsa di riferimento da ciascuna scheda per vedere il riepilogo usato.</p>
         <p className="muted">21 km = mezza maratona (21,0975 km) · 42 km = maratona (42,195 km). <a href="/">Aggiorna le attività dalla dashboard</a>.</p>
       </section>
       <h2 id="sessions">Corse recenti considerate</h2>
-      <p className="muted">Clicca una riga per aprire i dati del riepilogo. Le stime sono basate sulla corsa di riferimento indicata in ciascuna scheda.</p>
+      <p className="muted">Clicca una riga per aprire il riepilogo. Le corse forniscono l’ancora della curva, non una previsione separata per ciascuna distanza.</p>
       <section className="card tablewrap"><table><thead><tr><th>Data</th><th>Attività</th><th>Distanza</th><th>Durata riepilogo</th><th>Passo medio</th></tr></thead><tbody>
         {activities.map((a: any) => <tr id={`activity-${a.id}`} key={a.id}><td><a href={`#activity-${encodeURIComponent(a.id)}`}>{fmtDate(a.date)}</a></td><td><details><summary>{a.name}</summary><p className="muted">Identificativo attività: {a.id}</p></details></td><td>{(a.distanceM / 1000).toFixed(2)} km</td><td>{fmtTime(a.timeS)}</td><td>{pace(a.distanceM, a.timeS)}</td></tr>)}
       </tbody></table></section>

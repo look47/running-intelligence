@@ -21,7 +21,6 @@ export async function buildContext() {
   const runs = (rows ?? []).filter(r => !r.sport || /run/i.test(r.sport));
   const acts: Act[] = runs.map(r => ({ id: r.garmin_activity_id, startTime: r.start_time, distanceM: +r.distance_m || 0, durationS: +r.duration_s || 0, activityName: r.activity_name || 'Corsa', avgHr: r.avg_hr ?? undefined, trainingLoad: r.training_load ?? undefined, elevationGainM: r.elevation_gain_m ?? undefined }));
   const wk = weeklyKm(acts, 12);
-  const efforts = acts.filter(a => a.distanceM >= 4800).map(a => ({ distanceM: a.distanceM, timeS: a.durationS, date: a.startTime }));
   const predictionEfforts = runs.filter(r => Number(r.distance_m) >= 1000 && Number(r.duration_s) > 0).map(r => ({
     id: String(r.garmin_activity_id), date: String(r.start_time), name: String(r.activity_name || r.sport || 'Corsa'),
     distanceM: Number(r.distance_m), timeS: Number(r.duration_s),
@@ -39,7 +38,7 @@ export async function buildContext() {
     load: loadMetrics(acts, maxHr), intensityKm28d: intensityDistribution(acts.filter(a => Date.now() - new Date(a.startTime).getTime() < 28 * 864e5), maxHr),
     longRuns: acts.filter(isLongRun).slice(0, 5).map(a => ({ date: a.startTime, km: a.distanceM / 1000, avgHr: a.avgHr ?? null, decoupling: a.splits ? decoupling(a.splits) : null })),
     recent: acts.slice(0, 14),
-    racePredictions: predictRaces(efforts, wk.slice(-4).reduce((a, b) => a + b, 0) / 4),
+    racePredictions: predictRaces(predictionEfforts, avgWeeklyKm),
     raceDistancePredictions: distancePredictions,
     predictionActivities: predictionEfforts.filter(a => Date.now() - new Date(a.date).getTime() >= 0 && Date.now() - new Date(a.date).getTime() <= 84 * 864e5),
     fallbackWorkout: conservativeWorkout(acts, maxHr, new Date(), activeRace ?? undefined, raceDistancePrediction?.prediction?.timeMidS),
