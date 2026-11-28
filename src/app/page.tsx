@@ -61,15 +61,18 @@ a{color:#8db8ff}
 tr:hover{background:#1c2430}
 summary{cursor:pointer;color:#8db8ff}
 .week-card{background:radial-gradient(ellipse at 88% 4%,rgba(59,130,246,.2),transparent 37%),linear-gradient(145deg,#171d27,#12161c);overflow:hidden}
-.week-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end;gap:clamp(4px,1vw,12px);height:220px;padding:18px 8px 0;border-bottom:1px solid #394454;background:repeating-linear-gradient(to top,transparent 0,transparent 53px,rgba(148,163,184,.1) 54px,transparent 55px)}
-.week-column{height:100%;min-width:0;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:7px}
-.week-bar{padding:0!important;width:100%;height:100%;flex:1;min-width:0;display:flex;align-items:end;justify-content:center;background:transparent!important}
-.week-bar-fill{display:block;width:min(100%,42px);min-height:5px;border-radius:10px 10px 3px 3px;background:linear-gradient(180deg,#70d6c3,#438bda);box-shadow:0 5px 18px rgba(45,130,210,.18);transition:height .25s,filter .15s,transform .15s}
-.week-bar:hover .week-bar-fill{filter:brightness(1.2);transform:scaleX(1.08)}
-.week-bar[aria-pressed="true"] .week-bar-fill{background:linear-gradient(180deg,#ffe08a,#ff9f62);box-shadow:0 0 0 2px #ffca75,0 8px 24px rgba(255,159,98,.24)}
-.week-label{font-size:10px;color:#9aa5b4;white-space:nowrap}.week-selected{border-color:#53677f;background:linear-gradient(145deg,#1b2430,#14191f)}
-.week-activities{display:flex;flex-wrap:wrap;gap:8px}.week-run{padding:9px 12px!important;border-radius:999px!important;background:#202b37!important;border:1px solid #354454!important;color:#dbe9f8!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#69cdbb!important}
-@media(max-width:560px){.week-chart{gap:3px;padding-inline:2px;height:190px}.week-label{font-size:9px}.week-column:nth-child(even) .week-label{visibility:hidden}.week-bar-fill{width:min(100%,22px)}}
+.week-chart-layout{display:grid;grid-template-columns:38px minmax(0,1fr);gap:8px;margin-top:16px}
+.week-axis{height:220px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:#9aa5b4;font-size:11px;padding-bottom:24px}
+.week-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:stretch;gap:clamp(4px,1vw,12px);height:220px;padding:0 6px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 53px,rgba(148,163,184,.14) 54px,transparent 55px)}
+.week-column{height:100%;min-width:0;display:flex;flex-direction:column;align-items:center}
+.week-stack{height:calc(100% - 22px);width:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border-bottom:1px solid #576273}
+.week-column.selected .week-stack{outline:1px solid #d0d6df;outline-offset:2px}
+.week-segment{display:block;width:min(100%,38px);min-height:1px;padding:0!important;border-radius:2px 2px 0 0;border-top:1px solid rgba(255,255,255,.42);transition:filter .12s,transform .12s}
+.week-segment:hover{filter:brightness(1.16);transform:scaleX(1.08)}
+.week-empty{height:3px;width:min(100%,38px);padding:0!important;background:#596273!important}
+.week-label{font-size:10px;color:#9aa5b4;white-space:nowrap;margin-top:6px}.week-selected{border-color:#394454;background:#13171c}
+.week-activities{display:flex;flex-direction:column;gap:6px;margin-top:10px}.week-run{padding:7px 9px!important;background:#1c222a!important;border:1px solid #333c48!important;color:#dce2e9!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#76869b!important}
+@media(max-width:560px){.week-chart-layout{grid-template-columns:30px minmax(0,1fr);gap:5px}.week-chart,.week-axis{height:190px}.week-chart{gap:3px;padding-inline:2px}.week-label{font-size:9px}.week-column:nth-child(even) .week-label{visibility:hidden}.week-segment{width:min(100%,22px)}}
 `;
 
 const parsePace = (v: string) => {
@@ -95,6 +98,7 @@ export default function Dashboard() {
   const [paceMessage, setPaceMessage] = useState("");
   const [selectedMonth, setSelectedMonth] = useState("");
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
+  const [selectedWeekRun, setSelectedWeekRun] = useState<string | null>(null);
   const paceRange = useRef({ min: "4:25", max: "4:45" });
   paceRange.current = { min: paceMin, max: paceMax };
 
@@ -249,6 +253,8 @@ export default function Dashboard() {
   const weeklyBreakdown: any[] = data.weeklyBreakdown ?? [];
   const selectedWeekData = weeklyBreakdown[selectedWeek ?? weeklyBreakdown.length - 1] ?? weeklyBreakdown.at(-1);
   const weekPeak = Math.max(...weeklyBreakdown.map((w: any) => Number(w.km) || 0), 1);
+  const weekScale = Math.ceil(Math.max(weekPeak, 20) / 20) * 20;
+  const weekTicks = [weekScale, weekScale * .75, weekScale * .5, weekScale * .25, 0];
   const latest = activities[0];
   const predictions = data.racePredictions ?? {};
   const paceSummary = paceReport?.summary;
@@ -363,30 +369,36 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <section id="weekly-chart" className="card week-card">
+        <section id="weekly-chart" className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "end", gap: 12, flexWrap: "wrap" }}>
-            <div><div className="label">Il tuo ritmo · 12 finestre da 7 giorni</div><div className="value" style={{ fontSize: 22 }}>🏃 {num(selectedWeekData?.km)} km <span className="muted" style={{ fontWeight: 400 }}>nella finestra selezionata</span></div></div>
-            <a className="pill" href="#weekly-detail">Apri i dettagli ↓</a>
+            <div><div className="label">Km corsi · intervalli di 7 giorni</div><div className="value" style={{ fontSize: 22 }}>{num(selectedWeekData?.km)} km</div></div>
+            <a href="#weekly-detail">Vai alle corse ↓</a>
           </div>
-          <div className="week-chart" role="group" aria-label="Chilometri corsi per ciascuna finestra di sette giorni">
-            {weeklyBreakdown.map((w: any, i: number) => {
-              const height = Math.max(4, (Number(w.km || 0) / weekPeak) * 100);
-              const isSelected = i === (selectedWeek ?? weeklyBreakdown.length - 1);
-              return <div className="week-column" key={w.start}>
-                <button className="week-bar" aria-label={`${date(w.start)} – ${date(w.end)}: ${num(w.km)} chilometri`} aria-pressed={isSelected} title={`${date(w.start)} – ${date(w.end)} · ${num(w.km)} km`} onClick={() => setSelectedWeek(i)}>
-                  <span className="week-bar-fill" style={{ height: `${height}%` }} />
-                </button>
-                <span className="week-label">{new Date(w.start).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}</span>
-              </div>;
-            })}
+          <div className="week-chart-layout">
+            <div className="week-axis" aria-label="Scala chilometri">{weekTicks.map((tick, i) => <span key={i}>{num(tick, 0)}</span>)}</div>
+            <div className="week-chart" role="group" aria-label="Chilometri corsi per ciascuna finestra di sette giorni">
+              {weeklyBreakdown.map((w: any, i: number) => {
+                const isSelected = i === (selectedWeek ?? weeklyBreakdown.length - 1);
+                const colors = ["#477ba8", "#568f9a", "#657da3", "#6c8d71", "#947c58", "#80719b", "#548a83"];
+                return <div className={`week-column${isSelected ? " selected" : ""}`} key={w.start}>
+                  <div className="week-stack">
+                    {w.sessions.map((a: any, j: number) => <button key={a.id} className="week-segment" aria-label={`${a.activityName}, ${num(a.distanceM / 1000)} km, ${date(a.startTime)}. Seleziona per i dettagli`} title={`${a.activityName} · ${num(a.distanceM / 1000)} km · ${date(a.startTime)}`} style={{ height: `${a.distanceM / 1000 / weekScale * 100}%`, background: colors[j % colors.length] }} onClick={() => { setSelectedWeek(i); setSelectedWeekRun(String(a.id)); }} />)}
+                    {!w.sessions.length && <button className="week-empty" aria-label={`${date(w.start)}: 0 km`} title={`${date(w.start)} · 0 km`} onClick={() => { setSelectedWeek(i); setSelectedWeekRun(null); }} />}
+                  </div>
+                  <span className="week-label">{new Date(w.start).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}</span>
+                </div>;
+              })}
+            </div>
           </div>
           <div id="weekly-detail" className="card week-selected" style={{ margin: "16px 0 0" }}>
-            <div className="label">{selectedWeekData ? `${date(selectedWeekData.start)} – ${date(selectedWeekData.end)}` : "Dettaglio finestra"}</div>
+            <div className="label">{selectedWeekData ? `${date(selectedWeekData.start)} – ${date(selectedWeekData.end)}` : "Dettaglio intervallo"}</div>
+            {selectedWeekData?.sessions?.length > 0 && <p style={{ margin: "8px 0 0" }}><b>{num(selectedWeekData.km)} km</b> = {selectedWeekData.sessions.map((a: any) => num(a.distanceM / 1000)).join(" + ")} km</p>}
+            {selectedWeekRun && selectedWeekData?.sessions?.some((a: any) => String(a.id) === selectedWeekRun) && (() => { const run = selectedWeekData.sessions.find((a: any) => String(a.id) === selectedWeekRun); return <p style={{ margin: "8px 0 0" }}>Corsa selezionata: <a href={`https://connect.garmin.com/modern/activity/${encodeURIComponent(run.id)}`} target="_blank" rel="noreferrer">{run.activityName} · {num(run.distanceM / 1000)} km · {fmtPace(run)} ↗</a></p>; })()}
             {selectedWeekData?.sessions?.length ? <div className="week-activities" style={{ marginTop: 10 }}>
               {selectedWeekData.sessions.map((a: any) => <a className="week-run" key={a.id} href={`https://connect.garmin.com/modern/activity/${encodeURIComponent(a.id)}`} target="_blank" rel="noreferrer">{a.activityName} · {num(a.distanceM / 1000)} km · {fmtPace(a)}</a>)}
-            </div> : <p className="muted">Nessuna corsa in questo periodo. Scegli un’altra colonna del grafico.</p>}
+            </div> : <p className="muted">Nessuna corsa in questo intervallo.</p>}
           </div>
-          <div className="muted" style={{ marginTop: 10 }}>Scegli una barra per cambiare intervallo e aprire le singole corse.</div>
+          <div className="muted" style={{ marginTop: 10 }}>Ogni segmento colorato rappresenta una corsa. Selezionalo per i dettagli.</div>
         </section>
 
         <h2>Allenamento suggerito</h2>
