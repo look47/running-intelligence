@@ -133,11 +133,32 @@ export function predictRaces(efforts: Effort[], avgWeeklyKm: number, now = new D
 }
 
 /** Conservative fallback only. Explains itself; the coach makes the final call. */
-export function conservativeWorkout(acts: Act[], maxHr: number, now = new Date()) {
+export function conservativeWorkout(acts: Act[], maxHr: number, now = new Date(), upcomingRace?: { race_date?: string; distance_m?: number; goal_time_s?: number | null }, predictedRaceTimeS?: number) {
+  const raceDate = upcomingRace?.race_date?.slice(0, 10);
+  const today = now.toISOString().slice(0, 10);
+  const daysToRace = raceDate ? Math.round((Date.parse(`${raceDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY) : null;
+  const targetTime = Number(upcomingRace?.goal_time_s) || predictedRaceTimeS;
+  const targetDistance = Number(upcomingRace?.distance_m);
+  const racePace = targetTime && targetDistance > 0 ? Math.round(targetTime / (targetDistance / 1000)) : null;
+  const paceText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}/km`;
+
+  if (daysToRace != null && daysToRace >= 0 && daysToRace <= 1) {
+    return {
+      title: daysToRace === 0 ? 'Giorno di gara' : 'Riposo pre-gara',
+      detail: daysToRace === 0 ? 'Oggi c’è la gara: riscaldati con calma e parti controllato.' : 'Oggi niente corsa: riposo, idratazione e prepara il materiale per domani.',
+      pace: racePace ? `${daysToRace === 0 ? 'Oggi gara' : 'Domani'}: ${paceText(racePace)} · ritmo obiettivo` : daysToRace === 0 ? 'Oggi segui il ritmo gara previsto.' : 'Oggi riposo · domani segui il ritmo gara previsto.',
+      reason: '',
+    };
+  }
+
   const last7 = acts.filter(a => now.getTime() - t(a) < 7 * DAY);
   const hard = acts.filter(a => a.avgHr && a.avgHr / maxHr >= 0.87 && now.getTime() - t(a) < 3 * DAY);
   const lm = loadMetrics(acts, maxHr, now);
-  if (acts.length < 5) return { title: 'Insufficient data', detail: 'Fewer than 5 activities imported; no prescription.', reason: 'data' };
-  if (hard.length || (lm.acwr ?? 0) > 1.5) return { title: 'Easy run 40-60 min or rest', detail: 'Easy effort, HR below 78% max.', reason: hard.length ? 'hard session in last 72h' : 'acute load well above chronic' };
-  return { title: 'Easy to steady run', detail: 'Easy 60-75 min; quality session only if you confirm the plan and feel fresh.', reason: `${last7.length} runs in last 7 days, load ratio ${lm.acwr?.toFixed(2) ?? 'n/a'}` };
+  const recentEasy = acts.filter(a => a.avgHr && a.avgHr / maxHr < 0.78 && a.distanceM > 0 && a.durationS > 0 && now.getTime() - t(a) >= 0 && now.getTime() - t(a) <= 28 * DAY);
+  const paceSamples = recentEasy.length ? recentEasy : acts.filter(a => a.distanceM > 0 && a.durationS > 0 && now.getTime() - t(a) >= 0 && now.getTime() - t(a) <= 14 * DAY).slice(0, 3);
+  const easyPace = paceSamples.length ? Math.round(paceSamples.reduce((sum, a) => sum + a.durationS, 0) / (paceSamples.reduce((sum, a) => sum + a.distanceM, 0) / 1000)) : null;
+  const pace = easyPace ? `Passo facile: ${paceText(easyPace)}` : 'Passo facile: da definire sui tuoi giri recenti';
+  if (acts.length < 5) return { title: 'Dati insufficienti', detail: 'Servono almeno 5 corse per proporre un allenamento.', pace, reason: '' };
+  if (hard.length || (lm.acwr ?? 0) > 1.5) return { title: 'Recupero o riposo', detail: '30–40 minuti molto facili, oppure riposo se senti stanchezza.', pace, reason: hard.length ? 'Allenamento intenso negli ultimi 3 giorni.' : 'Carico recente alto rispetto alla media.' };
+  return { title: 'Corsa facile', detail: '45–60 minuti a ritmo regolare, senza ripetute.', pace, reason: `${last7.length} corse negli ultimi 7 giorni.` };
 }

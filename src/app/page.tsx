@@ -56,6 +56,11 @@ a{color:#8db8ff}
 .pill{display:inline-block;border:1px solid #394454;border-radius:999px;padding:4px 9px;color:#c7d2e0;font-size:12px}
 .clickcard{display:block;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
 .clickcard:hover{border-color:#5685d8;transform:translateY(-1px)}
+.dashboard-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(300px,.9fr);gap:14px;margin:18px 0 28px;align-items:stretch}
+.dashboard-top .card{margin:0;height:100%}.feature-card{min-height:205px;display:flex;flex-direction:column;justify-content:space-between}
+.workout-card{border-left:3px solid #6d9b88;background:#151b1a}.race-card{border-left:3px solid #bb8b58;background:#1b1916}
+.feature-title{font-size:21px;margin:0 0 8px}.workout-pace{display:flex;align-items:center;gap:12px;border-top:1px solid #34403c;padding-top:12px;margin-top:10px}.workout-pace span{font-size:11px;color:#a6b4ac;text-transform:uppercase;letter-spacing:.08em}.workout-pace strong{font-size:18px;color:#e3eee6}
+.prediction-section{margin-bottom:28px}.mileage-title{margin-top:26px}
 .linkbutton{background:#202a38;border:1px solid #394454;color:#dce8ff;margin:4px 6px 4px 0}
 .pace-input{width:100px;background:#0b0d10;color:#e8eaed;margin-left:6px}
 tr:hover{background:#1c2430}
@@ -73,6 +78,7 @@ summary{cursor:pointer;color:#8db8ff}
 .week-label{font-size:10px;color:#9aa5b4;white-space:nowrap;margin-top:6px}.week-selected{border-color:#394454;background:#13171c}
 .week-activities{display:flex;flex-direction:column;gap:6px;margin-top:10px}.week-run{padding:7px 9px!important;background:#1c222a!important;border:1px solid #333c48!important;color:#dce2e9!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#76869b!important}
 .intensity-table{width:100%;table-layout:fixed;text-align:center;margin-top:10px}.intensity-table th{font-size:11px;color:#9aa5b4;text-transform:uppercase}.intensity-table td{font-size:18px;font-weight:650}
+@media(max-width:760px){.dashboard-top{grid-template-columns:1fr}.feature-card{min-height:0}}
 @media(max-width:560px){.week-chart-layout{grid-template-columns:30px minmax(0,1fr);gap:5px}.week-chart,.week-axis{height:190px}.week-chart{gap:3px;padding-inline:2px}.week-label{font-size:9px}.week-column:nth-child(even) .week-label{visibility:hidden}.week-segment{width:min(100%,22px)}}
 `;
 
@@ -300,44 +306,61 @@ export default function Dashboard() {
           </button>
         </header>
 
-        <h2>Allenamento suggerito</h2>
-        <section className="card">
-          <div className="value" style={{ fontSize: 20 }}>
-            {data.fallbackWorkout?.title ?? "Dati insufficienti"}
-          </div>
-          <p>
-            {data.fallbackWorkout?.detail ??
-              "Non è disponibile un suggerimento."}
-          </p>
-          <div className="muted">
-            {data.fallbackWorkout?.reason ?? ""} · Suggerimento automatico basato sui riepiloghi delle attività.
-          </div>
-        </section>
-
-        <a href="/previsioni" className="card clickcard" style={{ display: "block", marginTop: 14 }}>
-          <div className="label">Previsioni di gara</div>
-          <div className="value" style={{ fontSize: 20 }}>Apri le stime da 1 a 42 km →</div>
-          <div className="muted">Tempi, intervallo massimo 1%, affidabilità e corse di riferimento</div>
-        </a>
-
         {syncMessage && <p className="muted">{syncMessage}</p>}
 
-        {data.activeRace && (
-          <section className="card" style={{ maxWidth: 680 }}>
-            <div className="label">
-              Prossima gara · {data.activeRace.name}
-            </div>
-            <div className="value">
-              {date(data.activeRace.race_date)}
-            </div>
-            <div className="grid" style={{ marginTop: 10 }}>
-              <div><div className="label">Obiettivo</div><div className="value" style={{ fontSize: 20 }}>{data.activeRace.goal_time_s ? fmtTime(data.activeRace.goal_time_s) : "Non impostato"}</div></div>
-              <a href="/previsioni" className="clickcard"><div className="label">Stima più vicina · {racePrediction ? `${(racePrediction.distanceM / 1000).toFixed(0)} km` : "distanza gara"}</div><div className="value" style={{ fontSize: 20 }}>{racePrediction ? fmtTime(racePrediction.prediction.timeMidS) : "Non disponibile"}</div>{racePrediction && <div className="muted">Intervallo {fmtTime(racePrediction.prediction.timeLowS)}–{fmtTime(racePrediction.prediction.timeHighS)} · affidabilità {racePrediction.prediction.reliability}% · apri previsioni →</div>}</a>
-            </div>
+        <div className="dashboard-top">
+          <section className="card feature-card workout-card">
+            <div><div className="label">Prossimo allenamento</div><h2 className="feature-title">{data.fallbackWorkout?.title ?? "Dati insufficienti"}</h2><p>{data.fallbackWorkout?.detail ?? "Non è disponibile un allenamento."}</p></div>
+            <div><div className="workout-pace"><span>Passo</span><strong>{data.fallbackWorkout?.pace ?? "—"}</strong></div>{data.fallbackWorkout?.reason && <div className="muted" style={{ marginTop: 8 }}>{data.fallbackWorkout.reason}</div>}</div>
           </section>
-        )}
 
-        <h2>Carico e ultimi 7 giorni</h2>
+          {data.activeRace && <section className="card feature-card race-card">
+            <div><div className="label">Prossima gara</div><h2 className="feature-title">{data.activeRace.name}</h2><div className="muted">{date(data.activeRace.race_date)} · {(Number(data.activeRace.distance_m) / 1000).toFixed(1)} km</div></div>
+            <div className="grid" style={{ marginTop: 14 }}>
+              <div><div className="label">Obiettivo</div><div className="value" style={{ fontSize: 20 }}>{data.activeRace.goal_time_s ? fmtTime(data.activeRace.goal_time_s) : "Non impostato"}</div></div>
+              <a href="/previsioni" className="clickcard"><div className="label">Stima · {racePrediction ? `${(racePrediction.distanceM / 1000).toFixed(0)} km` : "—"}</div><div className="value" style={{ fontSize: 20 }}>{racePrediction ? fmtTime(racePrediction.prediction.timeMidS) : "—"}</div>{racePrediction && <div className="muted">{fmtTime(racePrediction.prediction.timeLowS)}–{fmtTime(racePrediction.prediction.timeHighS)} · affidabilità {racePrediction.prediction.reliability}%</div>}</a>
+            </div>
+          </section>}
+        </div>
+
+        <h2>Previsioni gara</h2>
+        <section className="card tablewrap prediction-section">
+          <table>
+            <thead>
+              <tr>
+                <th>Distanza</th>
+                <th>Stima prudente</th>
+                <th>Stima centrale</th>
+                <th>Stima ottimistica</th>
+                <th>Riferimento</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries<any>(predictions).map(([name, p]) => (
+                <tr key={name}>
+                  <td>{name}</td>
+                  {p.unavailable ? (
+                    <td colSpan={4}>{p.unavailable}</td>
+                  ) : (
+                    <>
+                      <td>{fmtTime(p.high)}</td>
+                      <td>
+                        <b>{fmtTime(p.mid)}</b>
+                      </td>
+                      <td>{fmtTime(p.low)}</td>
+                      <td>{p.basis ?? "—"}</td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted">Per 1, 5, 10, 21, 30 e 42 km · <a href="/previsioni">Apri previsioni dettagliate →</a></p>
+        </section>
+
+        <h2 className="mileage-title">Chilometri · ultimi 7 giorni</h2>
+
+
         <div className="grid">
           <div className="card">
             <div className="label">Km ultimi 7 giorni</div>
@@ -410,41 +433,6 @@ export default function Dashboard() {
             </div> : <p className="muted">Nessuna corsa in questo intervallo.</p>}
           </div>
           <div className="muted" style={{ marginTop: 10 }}>Ogni segmento colorato rappresenta una corsa. Selezionalo per i dettagli.</div>
-        </section>
-
-        <h2>Previsioni di gara</h2>
-        <section className="card tablewrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Distanza</th>
-                <th>Stima prudente</th>
-                <th>Stima centrale</th>
-                <th>Stima ottimistica</th>
-                <th>Riferimento</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries<any>(predictions).map(([name, p]) => (
-                <tr key={name}>
-                  <td>{name}</td>
-                  {p.unavailable ? (
-                    <td colSpan={4}>{p.unavailable}</td>
-                  ) : (
-                    <>
-                      <td>{fmtTime(p.high)}</td>
-                      <td>
-                        <b>{fmtTime(p.mid)}</b>
-                      </td>
-                      <td>{fmtTime(p.low)}</td>
-                      <td>{p.basis ?? "—"}</td>
-                    </>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="muted">Le stime aggiornate per 1, 5, 10, 21, 30 e 42 km sono nella <a href="/previsioni">pagina previsioni di gara →</a></p>
         </section>
 
         <section id="pace-analysis">

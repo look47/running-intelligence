@@ -26,16 +26,22 @@ export async function buildContext() {
     id: String(r.garmin_activity_id), date: String(r.start_time), name: String(r.activity_name || r.sport || 'Corsa'),
     distanceM: Number(r.distance_m), timeS: Number(r.duration_s),
   }));
+  const avgWeeklyKm = wk.slice(-4).reduce((a, b) => a + b, 0) / 4;
+  const distancePredictions = predictDistanceTargets(predictionEfforts, avgWeeklyKm);
+  const activeRace = race?.[0] ?? null;
+  const raceDistancePrediction = activeRace?.distance_m
+    ? distancePredictions.filter(p => p.prediction).sort((a, b) => Math.abs(a.distanceM - Number(activeRace.distance_m)) - Math.abs(b.distanceM - Number(activeRace.distance_m)))[0]
+    : undefined;
   return {
-    generatedAt: new Date().toISOString(), lastSync: sync?.[0] ?? null, backfill: backfill ?? null, activeRace: race?.[0] ?? null,
+    generatedAt: new Date().toISOString(), lastSync: sync?.[0] ?? null, backfill: backfill ?? null, activeRace,
     dataQuality: { runsImported: acts.length, note: acts.length < 5 ? 'insufficient data' : 'ok', splitsAvailable: runs.some(r => r.detail_status === 'done'), wellnessAvailable: false },
     weeklyKm12: wk, weeklyBreakdown: weeklyActivityBreakdown(acts, 12), avgWeeklyKm: { w4: avg(wk.slice(-4)), w8: avg(wk.slice(-8)), w12: avg(wk) },
     load: loadMetrics(acts, maxHr), intensityKm28d: intensityDistribution(acts.filter(a => Date.now() - new Date(a.startTime).getTime() < 28 * 864e5), maxHr),
     longRuns: acts.filter(isLongRun).slice(0, 5).map(a => ({ date: a.startTime, km: a.distanceM / 1000, avgHr: a.avgHr ?? null, decoupling: a.splits ? decoupling(a.splits) : null })),
     recent: acts.slice(0, 14),
     racePredictions: predictRaces(efforts, wk.slice(-4).reduce((a, b) => a + b, 0) / 4),
-    raceDistancePredictions: predictDistanceTargets(predictionEfforts, wk.slice(-4).reduce((a, b) => a + b, 0) / 4),
+    raceDistancePredictions: distancePredictions,
     predictionActivities: predictionEfforts.filter(a => Date.now() - new Date(a.date).getTime() >= 0 && Date.now() - new Date(a.date).getTime() <= 84 * 864e5),
-    fallbackWorkout: conservativeWorkout(acts, maxHr),
+    fallbackWorkout: conservativeWorkout(acts, maxHr, new Date(), activeRace ?? undefined, raceDistancePrediction?.prediction?.timeMidS),
   };
 }
