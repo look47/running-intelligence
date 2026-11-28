@@ -21,7 +21,7 @@ export async function buildContext() {
   const maxHr = prof?.max_hr ?? 193;
   const runs = (rows ?? []).filter(r => !r.sport || /run/i.test(r.sport));
   const acts: Act[] = runs.map(r => ({ id: r.garmin_activity_id, startTime: r.start_time, distanceM: +r.distance_m || 0, durationS: +r.duration_s || 0, activityName: r.activity_name || 'Corsa', avgHr: r.avg_hr ?? undefined, trainingLoad: r.training_load ?? undefined, elevationGainM: r.elevation_gain_m ?? undefined }));
-  const displayName = String(authUser.user?.user_metadata?.full_name ?? authUser.user?.user_metadata?.name ?? authUser.user?.user_metadata?.preferred_name ?? '').trim();
+  const displayName = String(authUser.user?.user_metadata?.full_name ?? authUser.user?.user_metadata?.name ?? authUser.user?.user_metadata?.preferred_name ?? '').trim() || 'Luca';
   const now = new Date();
   const currentLocalYear = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Rome', year: 'numeric' }).format(now));
   const localMonth = (date: string) => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Rome', month: 'numeric' }).format(new Date(date))) - 1;
