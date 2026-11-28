@@ -60,6 +60,15 @@ a{color:#8db8ff}
 .pace-input{width:100px;background:#0b0d10;color:#e8eaed;margin-left:6px}
 tr:hover{background:#1c2430}
 summary{cursor:pointer;color:#8db8ff}
+.week-card{background:radial-gradient(ellipse at 88% 4%,rgba(59,130,246,.2),transparent 37%),linear-gradient(145deg,#171d27,#12161c);overflow:hidden}
+.week-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end;gap:clamp(4px,1vw,12px);height:220px;padding:18px 8px 0;border-bottom:1px solid #394454;background:repeating-linear-gradient(to top,transparent 0,transparent 53px,rgba(148,163,184,.1) 54px,transparent 55px)}
+.week-column{height:100%;min-width:0;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:7px}
+.week-bar{padding:0!important;width:100%;min-width:0;display:flex;align-items:end;justify-content:center;background:transparent!important}
+.week-bar-fill{display:block;width:min(100%,42px);min-height:5px;border-radius:10px 10px 3px 3px;background:linear-gradient(180deg,#70d6c3,#438bda);box-shadow:0 5px 18px rgba(45,130,210,.18);transition:height .25s,filter .15s,transform .15s}
+.week-bar:hover .week-bar-fill{filter:brightness(1.2);transform:scaleX(1.08)}
+.week-bar[aria-pressed="true"] .week-bar-fill{background:linear-gradient(180deg,#ffe08a,#ff9f62);box-shadow:0 0 0 2px #ffca75,0 8px 24px rgba(255,159,98,.24)}
+.week-label{font-size:10px;color:#9aa5b4;white-space:nowrap}.week-selected{border-color:#53677f;background:linear-gradient(145deg,#1b2430,#14191f)}
+.week-activities{display:flex;flex-wrap:wrap;gap:8px}.week-run{padding:9px 12px!important;border-radius:999px!important;background:#202b37!important;border:1px solid #354454!important;color:#dbe9f8!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#69cdbb!important}
 `;
 
 const parsePace = (v: string) => {
@@ -84,6 +93,7 @@ export default function Dashboard() {
   const [paceBusy, setPaceBusy] = useState(false);
   const [paceMessage, setPaceMessage] = useState("");
   const [selectedMonth, setSelectedMonth] = useState("");
+  const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const paceRange = useRef({ min: "4:25", max: "4:45" });
   paceRange.current = { min: paceMin, max: paceMax };
 
@@ -131,6 +141,7 @@ export default function Dashboard() {
         !j ||
         !Array.isArray(j.recent) ||
         !Array.isArray(j.weeklyKm12) ||
+        !Array.isArray(j.weeklyBreakdown) ||
         !j.load ||
         !j.intensityKm28d
       ) {
@@ -234,6 +245,9 @@ export default function Dashboard() {
   }
 
   const activities: Activity[] = data.recent ?? [];
+  const weeklyBreakdown: any[] = data.weeklyBreakdown ?? [];
+  const selectedWeekData = weeklyBreakdown[selectedWeek ?? weeklyBreakdown.length - 1] ?? weeklyBreakdown.at(-1);
+  const weekPeak = Math.max(...weeklyBreakdown.map((w: any) => Number(w.km) || 0), 1);
   const latest = activities[0];
   const predictions = data.racePredictions ?? {};
   const paceSummary = paceReport?.summary;
@@ -300,10 +314,10 @@ export default function Dashboard() {
           </section>
         )}
 
-        <h2>Carico e settimana</h2>
+        <h2>Carico e ultimi 7 giorni</h2>
         <div className="grid">
           <div className="card">
-            <div className="label">Km ultima settimana</div>
+            <div className="label">Km ultimi 7 giorni</div>
             <div className="value">
               {num(data.weeklyKm12.at(-1))} km
             </div>
@@ -348,40 +362,30 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <section className="card">
-          <div className="label">Km per settimana · ultime 12</div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "end",
-              gap: 5,
-              height: 130,
-              marginTop: 15,
-            }}
-          >
-            {data.weeklyKm12.map((v: number, i: number) => (
-              <div
-                key={i}
-                title={`${num(v)} km`}
-                style={{
-                  flex: 1,
-                  minWidth: 5,
-                  height: `${Math.max(
-                    3,
-                    Math.min(
-                      100,
-                      (v / Math.max(...data.weeklyKm12, 1)) * 100
-                    )
-                  )}%`,
-                  background:
-                    i === data.weeklyKm12.length - 1
-                      ? "#3b82f6"
-                      : "#52647f",
-                  borderRadius: "4px 4px 0 0",
-                }}
-              />
-            ))}
+        <section id="weekly-chart" className="card week-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "end", gap: 12, flexWrap: "wrap" }}>
+            <div><div className="label">Il tuo ritmo · 12 finestre da 7 giorni</div><div className="value" style={{ fontSize: 22 }}>🏃 {num(selectedWeekData?.km)} km <span className="muted" style={{ fontWeight: 400 }}>nella finestra selezionata</span></div></div>
+            <a className="pill" href="#weekly-detail">Apri i dettagli ↓</a>
           </div>
+          <div className="week-chart" role="group" aria-label="Chilometri corsi per ciascuna finestra di sette giorni">
+            {weeklyBreakdown.map((w: any, i: number) => {
+              const height = Math.max(4, (Number(w.km || 0) / weekPeak) * 100);
+              const isSelected = i === (selectedWeek ?? weeklyBreakdown.length - 1);
+              return <div className="week-column" key={w.start}>
+                <button className="week-bar" aria-label={`${date(w.start)} – ${date(w.end)}: ${num(w.km)} chilometri`} aria-pressed={isSelected} title={`${date(w.start)} – ${date(w.end)} · ${num(w.km)} km`} onClick={() => setSelectedWeek(i)}>
+                  <span className="week-bar-fill" style={{ height: `${height}%` }} />
+                </button>
+                <span className="week-label">{new Date(w.start).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}</span>
+              </div>;
+            })}
+          </div>
+          <div id="weekly-detail" className="card week-selected" style={{ margin: "16px 0 0" }}>
+            <div className="label">{selectedWeekData ? `${date(selectedWeekData.start)} – ${date(selectedWeekData.end)}` : "Dettaglio finestra"}</div>
+            {selectedWeekData?.sessions?.length ? <div className="week-activities" style={{ marginTop: 10 }}>
+              {selectedWeekData.sessions.map((a: any) => <a className="week-run" key={a.id} href={`https://connect.garmin.com/modern/activity/${encodeURIComponent(a.id)}`} target="_blank" rel="noreferrer">{a.activityName} · {num(a.distanceM / 1000)} km · {fmtPace(a)}</a>)}
+            </div> : <p className="muted">Nessuna corsa in questo periodo. Scegli un’altra colonna del grafico.</p>}
+          </div>
+          <div className="muted" style={{ marginTop: 10 }}>Scegli una barra per cambiare intervallo e aprire le singole corse.</div>
         </section>
 
         <h2>Allenamento suggerito</h2>
@@ -400,7 +404,7 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <h2>Previsioni indicative</h2>
+        <h2>Previsioni di gara</h2>
         <section className="card tablewrap">
           <table>
             <thead>
@@ -432,10 +436,7 @@ export default function Dashboard() {
               ))}
             </tbody>
           </table>
-          <p className="muted">
-            Stime basate sulle attività recenti, non necessariamente gare
-            massimali. Non sono garanzie di prestazione.
-          </p>
+          <p className="muted">Le stime aggiornate per 1, 5, 10, 21, 30 e 42 km sono nella <a href="/previsioni">pagina previsioni di gara →</a></p>
         </section>
 
         <section id="pace-analysis">

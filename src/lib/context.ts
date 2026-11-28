@@ -1,5 +1,5 @@
 import { db, OWNER } from './db';
-import { weeklyKm, avg, loadMetrics, intensityDistribution, conservativeWorkout, predictRaces, predictDistanceTargets, isLongRun, decoupling, type Act } from './analytics';
+import { weeklyKm, weeklyActivityBreakdown, avg, loadMetrics, intensityDistribution, conservativeWorkout, predictRaces, predictDistanceTargets, isLongRun, decoupling, type Act } from './analytics';
 
 export async function buildContext() {
   const sb = db(), user = OWNER();
@@ -19,7 +19,7 @@ export async function buildContext() {
   }
   const maxHr = prof?.max_hr ?? 193;
   const runs = (rows ?? []).filter(r => !r.sport || /run/i.test(r.sport));
-  const acts: Act[] = runs.map(r => ({ id: r.garmin_activity_id, startTime: r.start_time, distanceM: +r.distance_m || 0, durationS: +r.duration_s || 0, avgHr: r.avg_hr ?? undefined, trainingLoad: r.training_load ?? undefined, elevationGainM: r.elevation_gain_m ?? undefined }));
+  const acts: Act[] = runs.map(r => ({ id: r.garmin_activity_id, startTime: r.start_time, distanceM: +r.distance_m || 0, durationS: +r.duration_s || 0, activityName: r.activity_name || 'Corsa', avgHr: r.avg_hr ?? undefined, trainingLoad: r.training_load ?? undefined, elevationGainM: r.elevation_gain_m ?? undefined }));
   const wk = weeklyKm(acts, 12);
   const efforts = acts.filter(a => a.distanceM >= 4800).map(a => ({ distanceM: a.distanceM, timeS: a.durationS, date: a.startTime }));
   const predictionEfforts = runs.filter(r => Number(r.distance_m) >= 1000 && Number(r.duration_s) > 0).map(r => ({
@@ -29,7 +29,7 @@ export async function buildContext() {
   return {
     generatedAt: new Date().toISOString(), lastSync: sync?.[0] ?? null, backfill: backfill ?? null, activeRace: race?.[0] ?? null,
     dataQuality: { runsImported: acts.length, note: acts.length < 5 ? 'insufficient data' : 'ok', splitsAvailable: runs.some(r => r.detail_status === 'done'), wellnessAvailable: false },
-    weeklyKm12: wk, avgWeeklyKm: { w4: avg(wk.slice(-4)), w8: avg(wk.slice(-8)), w12: avg(wk) },
+    weeklyKm12: wk, weeklyBreakdown: weeklyActivityBreakdown(acts, 12), avgWeeklyKm: { w4: avg(wk.slice(-4)), w8: avg(wk.slice(-8)), w12: avg(wk) },
     load: loadMetrics(acts, maxHr), intensityKm28d: intensityDistribution(acts.filter(a => Date.now() - new Date(a.startTime).getTime() < 28 * 864e5), maxHr),
     longRuns: acts.filter(isLongRun).slice(0, 5).map(a => ({ date: a.startTime, km: a.distanceM / 1000, avgHr: a.avgHr ?? null, decoupling: a.splits ? decoupling(a.splits) : null })),
     recent: acts.slice(0, 14),

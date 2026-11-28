@@ -55,10 +55,9 @@ export default function PredictionsPage() {
       })}</div>
       <section id="method" className="card">
         <h2>Come leggere queste stime</h2>
-        <p>Il tempo centrale usa la formula di Riegel applicata al passo della corsa recente utilizzabile più veloce e comparabile. Per le distanze da 30 km in su si applica un esponente più prudente. Sono proiezioni indicative: un allenamento con recuperi può alterare il passo medio e non equivale a una prova massimale.</p>
-        <p>La fascia mostrata è costruita intorno alla stima centrale e la sua ampiezza totale è circa l’1% del tempo previsto (±0,5%), al massimo. È una fascia convenzionale di visualizzazione, non un intervallo statistico né una garanzia che il risultato reale vi ricada.</p>
-        <p>L’indice 0–100 è euristico, non una probabilità: considera quanto la distanza della corsa di riferimento è vicina al traguardo, quanto è recente, quante corse sono disponibili e il volume settimanale per le distanze lunghe. Alta ≥75, media ≥55, bassa &lt;55. Le previsioni usano il riepilogo Garmin (distanza e durata); non distinguono automaticamente gli sforzi massimali dalle sedute con recuperi.</p>
-        <p className="muted">Le distanze visualizzate come 21 km e 42 km corrispondono ai traguardi standard di mezza maratona (21,0975 km) e maratona (42,195 km). Aggiorna le attività Garmin dalla <a href="/">dashboard</a> per ricalcolare.</p>
+        <p>La stima centrale applica la formula di Riegel alla corsa recente con il passo medio più veloce. Per 30 e 42 km usa una proiezione più prudente. La fascia è circa ±0,5% attorno al tempo centrale.</p>
+        <p>L’indice di affidabilità (0–100) considera vicinanza e recenza della corsa di riferimento, attività disponibili e volume settimanale. Alta ≥75 · media ≥55 · bassa &lt;55. Apri la corsa di riferimento da ciascuna scheda per vedere il riepilogo usato.</p>
+        <p className="muted">21 km = mezza maratona (21,0975 km) · 42 km = maratona (42,195 km). <a href="/">Aggiorna le attività dalla dashboard</a>.</p>
       </section>
       <h2 id="sessions">Corse recenti considerate</h2>
       <p className="muted">Clicca una riga per aprire i dati del riepilogo. Le stime sono basate sulla corsa di riferimento indicata in ciascuna scheda.</p>

@@ -1,6 +1,7 @@
 export interface Split { distanceM: number; durationS: number; avgHr?: number }
 export interface Act {
   id: string; startTime: string; distanceM: number; durationS: number;
+  activityName?: string;
   avgHr?: number; trainingLoad?: number; elevationGainM?: number; splits?: Split[];
 }
 const DAY = 86400000;
@@ -11,6 +12,19 @@ export function weeklyKm(acts: Act[], weeks: number, now = new Date()) {
   for (let w = weeks - 1; w >= 0; w--) {
     const end = now.getTime() - w * 7 * DAY, start = end - 7 * DAY;
     out.push(acts.filter(a => t(a) > start && t(a) <= end).reduce((s, a) => s + a.distanceM, 0) / 1000);
+  }
+  return out;
+}
+export function weeklyActivityBreakdown(acts: Act[], weeks: number, now = new Date()) {
+  const out = [];
+  for (let w = weeks - 1; w >= 0; w--) {
+    const end = now.getTime() - w * 7 * DAY, start = end - 7 * DAY;
+    const sessions = acts.filter(a => t(a) > start && t(a) <= end).map(a => ({
+      id: a.id, startTime: a.startTime, distanceM: a.distanceM, durationS: a.durationS,
+      activityName: a.activityName || 'Corsa',
+    }));
+    out.push({ start: new Date(start).toISOString(), end: new Date(end).toISOString(),
+      km: sessions.reduce((sum, a) => sum + a.distanceM, 0) / 1000, sessions });
   }
   return out;
 }
@@ -109,7 +123,9 @@ export function predictRaces(efforts: Effort[], avgWeeklyKm: number, now = new D
     const at = (k: number) => best.timeS * (dist / best.distanceM) ** k;
     const marathon = name === 'Marathon';
     const volPenalty = marathon && avgWeeklyKm < 60 ? 1.03 : 1;
-    res[name] = { low: at(marathon ? 1.1 : 1.07) * volPenalty, mid: at(marathon ? 1.07 : 1.06) * volPenalty, high: at(marathon ? 1.05 : 1.045),
+    const mid = at(marathon ? 1.07 : 1.06) * volPenalty;
+    const estimates = [at(marathon ? 1.1 : 1.07) * volPenalty, mid, at(marathon ? 1.05 : 1.045)];
+    res[name] = { low: Math.min(...estimates), mid, high: Math.max(...estimates),
       confidence: marathon || Math.abs(Math.log(dist / best.distanceM)) > 0.7 ? 'low' : 'medium',
       basis: `${(best.distanceM / 1000).toFixed(1)} km on ${best.date.slice(0, 10)}` };
   }
