@@ -72,6 +72,7 @@ summary{cursor:pointer;color:#8db8ff}
 .week-empty{height:3px;width:min(100%,38px);padding:0!important;background:#596273!important}
 .week-label{font-size:10px;color:#9aa5b4;white-space:nowrap;margin-top:6px}.week-selected{border-color:#394454;background:#13171c}
 .week-activities{display:flex;flex-direction:column;gap:6px;margin-top:10px}.week-run{padding:7px 9px!important;background:#1c222a!important;border:1px solid #333c48!important;color:#dce2e9!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#76869b!important}
+.intensity-table{width:100%;table-layout:fixed;text-align:center;margin-top:10px}.intensity-table th{font-size:11px;color:#9aa5b4;text-transform:uppercase}.intensity-table td{font-size:18px;font-weight:650}
 @media(max-width:560px){.week-chart-layout{grid-template-columns:30px minmax(0,1fr);gap:5px}.week-chart,.week-axis{height:190px}.week-chart{gap:3px;padding-inline:2px}.week-label{font-size:9px}.week-column:nth-child(even) .week-label{visibility:hidden}.week-segment{width:min(100%,22px)}}
 `;
 
@@ -257,6 +258,9 @@ export default function Dashboard() {
   const weekTicks = [weekScale, weekScale * .75, weekScale * .5, weekScale * .25, 0];
   const latest = activities[0];
   const predictions = data.racePredictions ?? {};
+  const distancePredictions: any[] = data.raceDistancePredictions ?? [];
+  const raceDistanceM = Number(data.activeRace?.distance_m);
+  const racePrediction = raceDistanceM > 0 ? distancePredictions.filter((p: any) => p.prediction).sort((a: any, b: any) => Math.abs(a.distanceM - raceDistanceM) - Math.abs(b.distanceM - raceDistanceM))[0] : null;
   const paceSummary = paceReport?.summary;
   const paceActivities: any[] = paceReport?.activities ?? [];
   const monthlyPace: any[] = paceReport?.monthly ?? [];
@@ -312,11 +316,9 @@ export default function Dashboard() {
             <div className="value">
               {date(data.activeRace.race_date)}
             </div>
-            <div className="muted">
-              Obiettivo:{" "}
-              {data.activeRace.goal_time_s
-                ? fmtTime(data.activeRace.goal_time_s)
-                : "non impostato"}
+            <div className="grid" style={{ marginTop: 10 }}>
+              <div><div className="label">Obiettivo</div><div className="value" style={{ fontSize: 20 }}>{data.activeRace.goal_time_s ? fmtTime(data.activeRace.goal_time_s) : "Non impostato"}</div></div>
+              <a href="/previsioni" className="clickcard"><div className="label">Stima più vicina · {racePrediction ? `${(racePrediction.distanceM / 1000).toFixed(0)} km` : "distanza gara"}</div><div className="value" style={{ fontSize: 20 }}>{racePrediction ? fmtTime(racePrediction.prediction.timeMidS) : "Non disponibile"}</div>{racePrediction && <div className="muted">Intervallo {fmtTime(racePrediction.prediction.timeLowS)}–{fmtTime(racePrediction.prediction.timeHighS)} · affidabilità {racePrediction.prediction.reliability}% · apri previsioni →</div>}</a>
             </div>
           </section>
         )}
@@ -358,11 +360,7 @@ export default function Dashboard() {
 
           <div className="card">
             <div className="label">Distribuzione km per FC media</div>
-            <div className="value" style={{ fontSize: 19 }}>
-              {num(data.intensityKm28d.easy)} /{" "}
-              {num(data.intensityKm28d.moderate)} /{" "}
-              {num(data.intensityKm28d.threshold)} km
-            </div>
+            <table className="intensity-table" aria-label="Chilometri per intensità cardiaca"><thead><tr><th>Facile</th><th>Moderato</th><th>Soglia</th></tr></thead><tbody><tr><td>{num(data.intensityKm28d.easy)} km</td><td>{num(data.intensityKm28d.moderate)} km</td><td>{num(data.intensityKm28d.threshold)} km</td></tr></tbody></table>
             <div className="muted">
               Facile / moderato / soglia · ultime 4 settimane
             </div>
@@ -392,7 +390,6 @@ export default function Dashboard() {
           </div>
           <div id="weekly-detail" className="card week-selected" style={{ margin: "16px 0 0" }}>
             <div className="label">{selectedWeekData ? `${date(selectedWeekData.start)} – ${date(selectedWeekData.end)}` : "Dettaglio intervallo"}</div>
-            {selectedWeekData?.sessions?.length > 0 && <p style={{ margin: "8px 0 0" }}><b>{num(selectedWeekData.km)} km</b> = {selectedWeekData.sessions.map((a: any) => num(a.distanceM / 1000)).join(" + ")} km</p>}
             {selectedWeekRun && selectedWeekData?.sessions?.some((a: any) => String(a.id) === selectedWeekRun) && (() => { const run = selectedWeekData.sessions.find((a: any) => String(a.id) === selectedWeekRun); return <p style={{ margin: "8px 0 0" }}>Corsa selezionata: <a href={`https://connect.garmin.com/modern/activity/${encodeURIComponent(run.id)}`} target="_blank" rel="noreferrer">{run.activityName} · {num(run.distanceM / 1000)} km · {fmtPace(run)} ↗</a></p>; })()}
             {selectedWeekData?.sessions?.length ? <div className="week-activities" style={{ marginTop: 10 }}>
               {selectedWeekData.sessions.map((a: any) => <a className="week-run" key={a.id} href={`https://connect.garmin.com/modern/activity/${encodeURIComponent(a.id)}`} target="_blank" rel="noreferrer">{a.activityName} · {num(a.distanceM / 1000)} km · {fmtPace(a)}</a>)}
