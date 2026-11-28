@@ -1,6 +1,6 @@
 
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Activity = {
   id: string;
@@ -53,7 +53,23 @@ button:disabled{opacity:.5}
 table{border-collapse:collapse;width:100%;font-size:14px}
 td,th{padding:9px;text-align:left;border-bottom:1px solid #29313c;white-space:nowrap}
 a{color:#8db8ff}
+.pill{display:inline-block;border:1px solid #394454;border-radius:999px;padding:4px 9px;color:#c7d2e0;font-size:12px}
+.clickcard{display:block;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
+.clickcard:hover{border-color:#5685d8;transform:translateY(-1px)}
+.linkbutton{background:#202a38;border:1px solid #394454;color:#dce8ff;margin:4px 6px 4px 0}
+.pace-input{width:100px;background:#0b0d10;color:#e8eaed;margin-left:6px}
+tr:hover{background:#1c2430}
+summary{cursor:pointer;color:#8db8ff}
 `;
+
+const parsePace = (v: string) => {
+  const m = v.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m || Number(m[2]) > 59) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+};
+const paceText = (seconds?: number | null) => seconds == null || !Number.isFinite(seconds)
+  ? "—" : `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}/km`;
+const paceInput = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export default function Dashboard() {
   const [key, setKey] = useState("");
@@ -61,6 +77,33 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");
+  const [paceMin, setPaceMin] = useState("4:25");
+  const [paceMax, setPaceMax] = useState("4:45");
+  const [paceReport, setPaceReport] = useState<any>(null);
+  const [paceError, setPaceError] = useState("");
+  const [paceBusy, setPaceBusy] = useState(false);
+  const [paceMessage, setPaceMessage] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState("");
+  const paceRange = useRef({ min: "4:25", max: "4:45" });
+  paceRange.current = { min: paceMin, max: paceMax };
+
+  const requestPaceAnalysis = useCallback(async (k: string, minText = paceRange.current.min, maxText = paceRange.current.max) => {
+    const min = parsePace(minText), max = parsePace(maxText);
+    if (min == null || max == null || min >= max) {
+      setPaceError("Inserisci due passi validi nel formato m:ss; il limite più lento deve essere maggiore.");
+      return;
+    }
+    setPaceBusy(true);
+    setPaceError("");
+    try {
+      const r = await fetch(`/api/pace/analysis?min=${min}&max=${max}`, { headers: { "X-API-Key": k } });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? `Errore API ${r.status}`);
+      setPaceReport(j);
+    } catch (e) {
+      setPaceError(e instanceof Error ? e.message : String(e));
+    } finally { setPaceBusy(false); }
+  }, []);
 
   const load = useCallback(async (k: string) => {
     setBusy(true);
@@ -97,6 +140,7 @@ export default function Dashboard() {
       }
 
       setData(j);
+      void requestPaceAnalysis(k);
 
       try {
         sessionStorage.setItem("ri_key", k);
@@ -107,7 +151,7 @@ export default function Dashboard() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [requestPaceAnalysis]);
 
   useEffect(() => {
     let k = "";
@@ -126,23 +170,39 @@ export default function Dashboard() {
     setSyncMessage("Sincronizzazione in corso…");
 
     try {
-      const r = await fetch("/api/sync", {
-        method: "POST",
-        headers: { "X-API-Key": key },
-      });
-
-      const j = await r.json();
-
-      setSyncMessage(
-        r.ok && j.ok
-          ? `Sync completato: ${j.imported ?? 0} attività`
-          : `Sync non completato: ${j.error ?? `HTTP ${r.status}`}`
-      );
+      let total = 0, pages = 0, finished = false;
+      while (!finished && pages < 100) {
+        const r = await fetch("/api/sync", { method: "POST", headers: { "X-API-Key": key } });
+        const j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+        total += Number(j.imported ?? 0); pages++;
+        finished = !String(j.mode ?? "").startsWith("backfill-partial");
+        setSyncMessage(finished ? `Sincronizzazione completata: ${total} attività aggiunte o aggiornate.` : `Importazione storico in corso · ${total} attività elaborate…`);
+      }
+      if (!finished) setSyncMessage("Importazione in pausa dopo 100 pagine. Premi di nuovo per continuare.");
     } catch (e) {
-      setSyncMessage(String(e));
-    } finally {
+      setSyncMessage(`Sync non completato: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { await load(key); }
+  };
+
+  const importDetails = async (retryFailed = false) => {
+    setPaceBusy(true); setPaceError(""); setPaceMessage("Preparazione importazione FIT…");
+    try {
+      let retry = retryFailed, batches = 0, result: any;
+      do {
+        const r = await fetch("/api/pace/import", { method: "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" }, body: JSON.stringify({ retryFailed: retry }) });
+        retry = false;
+        result = await r.json();
+        if (!r.ok || !result.ok) throw new Error(result.error ?? `HTTP ${r.status}`);
+        batches++;
+        setPaceMessage(`FIT importati: ${result.imported} in quest’ultimo gruppo · ${result.remaining} corse da elaborare · ${result.errors} errori`);
+      } while (!result.done && batches < 1000);
+      if (result?.done) setPaceMessage(`Dettagli FIT completati. ${result.errors} corse senza FIT leggibile; apri gli errori per i dettagli.`);
+      else setPaceMessage("Importazione in pausa dopo 1.000 gruppi. Premi Continua per riprendere.");
       await load(key);
-    }
+      await requestPaceAnalysis(key);
+    } catch (e) { setPaceError(e instanceof Error ? e.message : String(e)); }
+    finally { setPaceBusy(false); }
   };
 
   if (!data) {
@@ -176,6 +236,13 @@ export default function Dashboard() {
   const activities: Activity[] = data.recent ?? [];
   const latest = activities[0];
   const predictions = data.racePredictions ?? {};
+  const paceSummary = paceReport?.summary;
+  const paceActivities: any[] = paceReport?.activities ?? [];
+  const monthlyPace: any[] = paceReport?.monthly ?? [];
+  const topPace: any[] = paceReport?.top10 ?? [];
+  const shownPaceActivities = selectedMonth
+    ? paceActivities.filter((a) => String(a.startTime).slice(0, 7) === selectedMonth)
+    : paceActivities;
 
   return (
     <>
@@ -198,6 +265,9 @@ export default function Dashboard() {
                 ? `${date(data.lastSync.started_at)} · ${data.lastSync.status}`
                 : "mai"}{" "}
               · FC max: {data.maxHr ?? "—"}
+            </div>
+            <div className="muted">
+              Storico Garmin: {data.backfill?.status === "done" ? "completo" : data.backfill ? `in corso · ${data.backfill.imported} attività elaborate` : "non ancora importato"} · {data.dataQuality?.runsImported ?? 0} corse disponibili
             </div>
           </div>
           <button disabled={busy} onClick={() => void sync()}>
@@ -360,6 +430,77 @@ export default function Dashboard() {
             Stime basate sulle attività recenti, non necessariamente gare
             massimali. Non sono garanzie di prestazione.
           </p>
+        </section>
+
+        <section id="pace-analysis">
+          <h2>Analisi del passo scelto</h2>
+          <section className="card">
+            <p className="muted" style={{ marginTop: 0 }}>
+              Scegli gli estremi inclusivi in min/km. La distanza conteggiata usa velocità e distanza dei campioni FIT; pause, recuperi marcati nel FIT e campioni con intervalli temporali incompleti sono esclusi.
+            </p>
+            <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+              <label>Da <input className="pace-input" aria-label="Passo minimo" value={paceMin} onChange={(e) => setPaceMin(e.target.value)} /></label>
+              <label>A <input className="pace-input" aria-label="Passo massimo" value={paceMax} onChange={(e) => setPaceMax(e.target.value)} /></label>
+              <button className="linkbutton" onClick={() => { setPaceMin("4:25"); setPaceMax("4:45"); void requestPaceAnalysis(key, "4:25", "4:45"); }}>Maratona 4:25–4:45</button>
+              <button disabled={paceBusy} onClick={() => void requestPaceAnalysis(key)}>{paceBusy ? "Analisi…" : "Analizza intervallo"}</button>
+              <button className="linkbutton" disabled={paceBusy} onClick={() => void importDetails(false)}>Importa campioni FIT</button>
+              {(paceSummary?.errors ?? 0) > 0 && <button className="linkbutton" disabled={paceBusy} onClick={() => void importDetails(true)}>Riprova FIT non riusciti</button>}
+            </div>
+            {paceMessage && <p className="muted">{paceMessage}</p>}
+            {paceError && <p className="error">{paceError}</p>}
+            {paceSummary && <p className="muted">Analisi FIT completate: {paceSummary.analyzed} / {paceSummary.activities} corse · in attesa: {paceSummary.pending} · errori: {paceSummary.errors}</p>}
+          </section>
+
+          {paceReport && <>
+            <div className="grid">
+              <a className="card clickcard" href="#pace-monthly"><div className="label">Km misurati nella fascia</div><div className="value">{num(paceSummary.total_km, 2)} km</div><div className="muted">Clicca per il totale mensile</div></a>
+              <a className="card clickcard" href="#pace-activities"><div className="label">Allenamenti analizzati</div><div className="value">{paceSummary.analyzed} / {paceSummary.activities}</div><div className="muted">Clicca per l’elenco completo</div></a>
+              <a className="card clickcard" href="#pace-top10"><div className="label">Periodo importato</div><div className="value" style={{ fontSize: 18 }}>{paceSummary.first_date ? `${date(paceSummary.first_date)} – ${date(paceSummary.last_date)}` : "—"}</div><div className="muted">Clicca per le 10 sessioni principali</div></a>
+            </div>
+
+            <h2 id="pace-monthly">Totale mensile · {paceMin}–{paceMax}/km</h2>
+            <section className="card tablewrap">
+              <button className="linkbutton" onClick={() => setSelectedMonth("")}>Tutti i mesi</button>
+              <table><thead><tr><th>Mese</th><th>Km misurati</th></tr></thead><tbody>
+                {monthlyPace.map((m) => <tr key={m.month}>
+                  <td><a href="#pace-activities" onClick={() => setSelectedMonth(m.month)}>{m.month}{selectedMonth === m.month ? " · selezionato" : ""}</a></td>
+                  <td>{num(m.km, 2)} km</td>
+                </tr>)}
+              </tbody></table>
+            </section>
+
+            <h2 id="pace-top10">Le 10 sessioni con più chilometri</h2>
+            <section className="card tablewrap"><table><thead><tr><th>Data</th><th>Attività</th><th>Km fascia</th><th>Passo medio dei tratti</th></tr></thead><tbody>
+              {topPace.map((a) => <tr key={a.id}><td><a href={`#pace-${a.id}`}>{date(a.startTime)}</a></td><td><a href={`#pace-${a.id}`}>{a.activityName ?? a.sport ?? "Corsa"} · {a.sport ?? "attività"}</a></td><td>{num(a.inBandM / 1000)} km</td><td>{paceText(a.paceSPerKm)}</td></tr>)}
+              {!topPace.length && <tr><td colSpan={4}>Nessun campione FIT importato nella fascia selezionata.</td></tr>}
+            </tbody></table></section>
+
+            <h2 id="pace-activities">Tutte le corse · {selectedMonth || "tutto il periodo"}</h2>
+            <p className="muted">Ogni corsa è espandibile. Percentuale = km misurati nella fascia / distanza totale. Il passo medio è ponderato sui soli campioni conteggiati.</p>
+            <section className="card tablewrap"><table><thead><tr><th>Data</th><th>Nome / tipo</th><th>Distanza</th><th>Km nella fascia</th><th>%</th><th>Passo dei tratti</th><th>Dati</th></tr></thead><tbody>
+              {shownPaceActivities.map((a) => <tr key={a.id} id={`pace-${a.id}`}>
+                <td><a href={`#pace-${a.id}-detail`}>{date(a.startTime)}</a></td>
+                <td><a href={`#pace-${a.id}-detail`}>{a.activityName ?? a.sport ?? "Corsa"}{a.sport ? ` · ${a.sport}` : ""}</a></td>
+                <td>{num(a.distanceM / 1000)} km</td>
+                <td>{num(a.inBandM / 1000)} km</td>
+                <td>{num(a.percentage)}%</td>
+                <td>{paceText(a.paceSPerKm)}</td>
+                <td>{a.detailStatus === "done" ? `FIT · ${a.sampleCount} campioni` : a.detailStatus === "error" ? "FIT non disponibile" : "FIT in attesa"}</td>
+              </tr>)}
+            </tbody></table></section>
+            <section aria-label="Dettagli delle corse">
+              {shownPaceActivities.map((a) => <details className="card" key={`${a.id}-detail`} id={`pace-${a.id}-detail`}>
+                <summary>{date(a.startTime)} · {a.activityName ?? a.sport ?? "Corsa"} · {num(a.inBandM / 1000)} km nella fascia</summary>
+                <p>Distanza {num(a.distanceM / 1000)} km · {num(a.percentage)}% · passo nei tratti conteggiati {paceText(a.paceSPerKm)} · stato dati: {a.detailStatus}.</p>
+                {a.detailError && <p className="error">{a.detailError}</p>}
+                {a.laps?.length > 0 && <div className="tablewrap"><table><thead><tr><th>Lap</th><th>Distanza</th><th>Passo lap</th><th>Intensità FIT</th><th>Nella fascia</th></tr></thead><tbody>
+                  {a.laps.map((lap: any) => <tr key={lap.index}><td>{lap.index}</td><td>{num(lap.distanceM / 1000)} km</td><td>{paceText(lap.paceSPerKm)}</td><td>{lap.intensity ?? "—"}</td><td>{lap.inBand ? "Sì" : "No"}</td></tr>)}
+                </tbody></table></div>}
+                <a href="#pace-activities">Torna all’elenco corse</a>
+              </details>)}
+            </section>
+            <p className="muted">Il conteggio della fascia è misurato sui campioni FIT conservati e ha risoluzione pari alla frequenza di registrazione del dispositivo. La media per lap è solo dettaglio di supporto. Le corse ancora senza FIT sono escluse dal totale finché non vengono importate; le corse con errore sono indicate separatamente.</p>
+          </>}
         </section>
 
         <h2>Corse recenti</h2>

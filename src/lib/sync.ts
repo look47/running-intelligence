@@ -1,5 +1,6 @@
 import { db, OWNER } from './db';
 import { GarminHttpSource, type GarminSource } from './garmin/client';
+import { decodeGarminActivity } from './garmin/fit';
 
 const LIMIT = 100, sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function retry<T>(fn: () => Promise<T>, n = 3): Promise<T> {
@@ -10,7 +11,7 @@ async function retry<T>(fn: () => Promise<T>, n = 3): Promise<T> {
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
- * Backfill (until complete): resumable 2-year import in pages of 100; the offset is kept in a 'backfill' sync_logs row.
+ * Backfill (until complete): resumable full-history import in pages of 100.
  * Afterwards: incremental, last 21 days each run (overlap catches edits). Upserts on (user, garmin id): duplicate-safe.
  */
 export async function runSync(source: GarminSource = new GarminHttpSource(), maxPages = 5) {
@@ -22,12 +23,12 @@ export async function runSync(source: GarminSource = new GarminHttpSource(), max
     const ins = await sb.from('sync_logs').insert({ user_id: user, kind: 'activities', status: 'running' }).select('id').single();
     step('write sync_logs (check SUPABASE_URL, secret key, OWNER_USER_ID matches profiles)', ins.error);
     logId = ins.data!.id;
-    const bfr = await sb.from('sync_logs').select('id,status,imported').eq('user_id', user).eq('kind', 'backfill').limit(1);
+    const bfr = await sb.from('sync_logs').select('id,status,imported').eq('user_id', user).eq('kind', 'backfill-all').limit(1);
     step('read backfill state', bfr.error);
     const bf = bfr.data?.[0];
     const backfilling = bf?.status !== 'done';
     let offset = backfilling ? bf?.imported ?? 0 : 0, done = !backfilling;
-    const startDate = ymd(new Date(Date.now() - (backfilling ? 730 : 21) * 864e5)), endDate = ymd(new Date(Date.now() + 864e5));
+    const startDate = backfilling ? '2000-01-01' : ymd(new Date(Date.now() - 21 * 864e5)), endDate = ymd(new Date(Date.now() + 864e5));
     for (let p = 0; p < maxPages; p++) {
       const items = await retry(() => source.fetchActivities({ startDate, endDate, start: offset, limit: LIMIT }));
       const seen = new Set<string>();
@@ -41,7 +42,7 @@ export async function runSync(source: GarminSource = new GarminHttpSource(), max
       if (items.length < LIMIT) { done = true; break; }
     }
     if (backfilling) {
-      const r = await sb.from('sync_logs').upsert({ ...(bf ? { id: bf.id } : {}), user_id: user, kind: 'backfill', status: done ? 'done' : 'partial', imported: offset });
+      const r = await sb.from('sync_logs').upsert({ ...(bf ? { id: bf.id } : {}), user_id: user, kind: 'backfill-all', status: done ? 'done' : 'partial', imported: offset });
       step('save backfill state', r.error);
     }
     await sb.from('sync_logs').update({ status: 'ok', imported, finished_at: new Date().toISOString() }).eq('id', logId);
@@ -51,4 +52,47 @@ export async function runSync(source: GarminSource = new GarminHttpSource(), max
     if (logId) await db().from('sync_logs').update({ status: 'error', imported, error: msg, finished_at: new Date().toISOString() }).eq('id', logId);
     return { ok: false, imported, error: msg };
   }
+}
+
+/** Imports FIT lap summaries and second-level pace samples for a small resumable batch. */
+export async function importActivityDetails(maxActivities = 3, retryFailed = false) {
+  const sb = db(), user = OWNER(), source = new GarminHttpSource();
+  if (retryFailed) {
+    const reset = await sb.from('activities').update({ detail_status: 'pending', detail_error: null })
+      .eq('user_id', user).eq('detail_status', 'error').or('sport.is.null,sport.ilike.%run%');
+    if (reset.error) throw new Error(reset.error.message);
+  }
+  const pending = await sb.from('activities').select('id,garmin_activity_id,start_time')
+    .eq('user_id', user).eq('detail_status', 'pending').or('sport.is.null,sport.ilike.%run%')
+    .order('start_time', { ascending: true }).limit(maxActivities);
+  if (pending.error) throw new Error(pending.error.message);
+  let imported = 0, failed = 0;
+  for (const activity of pending.data ?? []) {
+    try {
+      const fit = await retry(() => source.downloadActivityFit(activity.garmin_activity_id));
+      const detail = decodeGarminActivity(fit, activity.start_time);
+      const laps = detail.laps.map(l => ({ ...l, activity_id: activity.id }));
+      const records = detail.records.map(r => ({ ...r, activity_id: activity.id }));
+      for (let i = 0; i < laps.length; i += 500) {
+        const result = await sb.from('activity_laps').upsert(laps.slice(i, i + 500), { onConflict: 'activity_id,lap_index' });
+        if (result.error) throw new Error(result.error.message);
+      }
+      for (let i = 0; i < records.length; i += 500) {
+        const result = await sb.from('activity_records').upsert(records.slice(i, i + 500), { onConflict: 'activity_id,t_offset_s' });
+        if (result.error) throw new Error(result.error.message);
+      }
+      const updated = await sb.from('activities').update({ detail_status: 'done', detail_error: null }).eq('id', activity.id);
+      if (updated.error) throw new Error(updated.error.message);
+      imported++;
+    } catch (error) {
+      const message = String((error as Error)?.message ?? error).slice(0, 500);
+      await sb.from('activities').update({ detail_status: 'error', detail_error: message }).eq('id', activity.id);
+      failed++;
+    }
+  }
+  const [{ count: remaining }, { count: errors }] = await Promise.all([
+    sb.from('activities').select('id', { count: 'exact', head: true }).eq('user_id', user).eq('detail_status', 'pending').or('sport.is.null,sport.ilike.%run%'),
+    sb.from('activities').select('id', { count: 'exact', head: true }).eq('user_id', user).eq('detail_status', 'error').or('sport.is.null,sport.ilike.%run%'),
+  ]);
+  return { ok: true, imported, failed, remaining: remaining ?? 0, errors: errors ?? 0, done: (remaining ?? 0) === 0 };
 }

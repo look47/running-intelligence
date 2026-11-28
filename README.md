@@ -9,9 +9,12 @@
 - Not built: Supabase Auth login, dashboard/activity/training pages, laps/records/wellness import, in-app LLM coach, GPT Action OpenAPI route.
 
 ## Setup
-1. Supabase: run `supabase/migrations/0001_init.sql`; create your user; insert a `profiles` row with that user id.
+1. Supabase: run migrations in order (`0001_init.sql`, then `0002_fit_pace_analysis.sql`); create your user; insert a `profiles` row with that user id.
 2. Vercel: import the repo, set the env vars in `.env.example` plus `OWNER_USER_ID`.
-3. After deploy: `GET /api/garmin/probe`, then `POST /api/sync` repeatedly until it reports `backfill-complete`.
-4. `npm install && npm run typecheck`, deploy, then `POST /api/sync` with header `X-API-Key`.
+3. After deploy: `GET /api/garmin/probe`, then use **Sincronizza Garmin** until the full-history backfill completes. The import resumes from its saved offset and upserts by Garmin activity id, so repeating it is duplicate-safe.
+4. Use **Importa campioni FIT** to import lap summaries and per-record speed/distance samples for every running activity. This is a separate resumable step because Garmin provides the FIT file per activity.
+5. `npm install && npm run typecheck`, deploy, then `POST /api/sync` with header `X-API-Key`.
+
+The pace analysis uses FIT samples, a centered five-sample speed window, measured distance increments, and excludes timer pauses, FIT laps marked rest/recovery, and gaps longer than five seconds. Activities without a readable FIT file remain visibly marked as pending or error; they are not silently estimated from activity-average pace.
 
 Endpoints: `GET /api/health`, `POST /api/sync`, `GET /api/cron/sync` (Vercel cron), `GET /api/coach/today`, `GET /api/coach/context`.

@@ -5,7 +5,7 @@
 // UNVERIFIED (not in the docs I have): token response body shape, activity JSON field names. Raw JSON is stored
 // in activities.raw so the mapping can be corrected later without re-downloading. Use /api/garmin/probe to inspect.
 export interface RawActivity {
-  garmin_activity_id: string; start_time: string; sport?: string; distance_m?: number; duration_s?: number;
+  garmin_activity_id: string; start_time: string; activity_name?: string; sport?: string; distance_m?: number; duration_s?: number;
   avg_hr?: number; max_hr?: number; elevation_gain_m?: number; training_load?: number; raw: unknown;
 }
 export interface ActivityQuery { startDate: string; endDate: string; start: number; limit: number }
@@ -22,7 +22,7 @@ const num = (v: unknown) => (typeof v === 'number' && isFinite(v) ? v : undefine
 export function mapActivity(a: Record<string, any>): RawActivity {
   const gmt = a.startTimeGMT as string | undefined;
   const start = gmt ? (gmt.includes('T') ? gmt : gmt.replace(' ', 'T')) + (/[zZ]|[+-]\d\d:?\d\d$/.test(gmt) ? '' : 'Z') : a.startTimeLocal;
-  return { garmin_activity_id: String(a.activityId), start_time: start, sport: a.activityType?.typeKey,
+  return { garmin_activity_id: String(a.activityId), start_time: start, activity_name: a.activityName ?? a.activity_name, sport: a.activityType?.typeKey,
     distance_m: num(a.distance), duration_s: num(a.duration), avg_hr: num(a.averageHR), max_hr: num(a.maxHR),
     elevation_gain_m: num(a.elevationGain), training_load: num(a.activityTrainingLoad), raw: a };
 }
@@ -55,6 +55,20 @@ export class GarminHttpSource implements GarminSource {
       if (res.status === 429 || res.status >= 500) throw Object.assign(new Error(`Garmin ${res.status}`), { retry: true });
       if (!res.ok) throw new Error(`Garmin ${res.status} on ${path}`);
       return res.status === 204 ? null : res.json();
+    }
+    throw new Error('Garmin rejected a fresh token (401)');
+  }
+
+  async downloadActivityFit(activityId: string): Promise<Uint8Array> {
+    const path = `/download-service/files/activity/${encodeURIComponent(activityId)}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await this.f(`${BASE()}${path}`, {
+        headers: { Authorization: `Bearer ${await this.getToken(attempt === 1)}`, Accept: '*/*' },
+      });
+      if (res.status === 401 && attempt === 0) continue;
+      if (res.status === 429 || res.status >= 500) throw Object.assign(new Error(`Garmin ${res.status}`), { retry: true });
+      if (!res.ok) throw new Error(`Garmin ${res.status} on ${path}`);
+      return new Uint8Array(await res.arrayBuffer());
     }
     throw new Error('Garmin rejected a fresh token (401)');
   }
