@@ -1,6 +1,7 @@
 
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { supabaseBrowser } from "@/lib/supabase-browser";
 
 type Activity = {
   id: string;
@@ -99,7 +100,16 @@ const paceText = (seconds?: number | null) => seconds == null || !Number.isFinit
 const paceInput = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export default function Dashboard() {
-  const [key, setKey] = useState("");
+  const [token, setToken] = useState("");
+  const [authReady, setAuthReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,6 +124,9 @@ export default function Dashboard() {
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const [selectedWeekRun, setSelectedWeekRun] = useState<string | null>(null);
   const [selectedYearMonth, setSelectedYearMonth] = useState<number | null>(null);
+  const [garminStatus, setGarminStatus] = useState<any>(null);
+  const [garminKey, setGarminKey] = useState("");
+  const [garminMessage, setGarminMessage] = useState("");
   const paceRange = useRef({ min: "4:25", max: "4:45" });
   paceRange.current = { min: paceMin, max: paceMax };
 
@@ -126,7 +139,7 @@ export default function Dashboard() {
     setPaceBusy(true);
     setPaceError("");
     try {
-      const r = await fetch(`/api/pace/analysis?min=${min}&max=${max}`, { headers: { "X-API-Key": k } });
+      const r = await fetch(`/api/pace/analysis?min=${min}&max=${max}`, { headers: { Authorization: `Bearer ${k}` } });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? `Errore API ${r.status}`);
       setPaceReport(j);
@@ -141,15 +154,12 @@ export default function Dashboard() {
 
     try {
       const r = await fetch("/api/coach/context", {
-        headers: { "X-API-Key": k },
+        headers: { Authorization: `Bearer ${k}` },
       });
 
       if (r.status === 401) {
         setData(null);
-        setError("Password non valida");
-        try {
-          sessionStorage.removeItem("ri_key");
-        } catch {}
+        setError("La sessione è scaduta. Accedi di nuovo.");
         return;
       }
 
@@ -173,9 +183,6 @@ export default function Dashboard() {
       setData(j);
       void requestPaceAnalysis(k);
 
-      try {
-        sessionStorage.setItem("ri_key", k);
-      } catch {}
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setData(null);
@@ -185,16 +192,68 @@ export default function Dashboard() {
   }, [requestPaceAnalysis]);
 
   useEffect(() => {
-    let k = "";
-    try {
-      k = sessionStorage.getItem("ri_key") || "";
-    } catch {}
-
-    if (k) {
-      setKey(k);
-      void load(k);
-    }
+    const auth = supabaseBrowser();
+    const { data: { subscription } } = auth.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+      const nextToken = session?.access_token ?? "";
+      setToken(nextToken); setAuthReady(true);
+      if (nextToken) void load(nextToken); else setData(null);
+    });
+    void auth.auth.getSession().then(({ data }) => {
+      const nextToken = data.session?.access_token ?? "";
+      setToken(nextToken); setAuthReady(true);
+      if (nextToken) void load(nextToken);
+    }).catch(e => { setError(e instanceof Error ? e.message : String(e)); setAuthReady(true); });
+    return () => subscription.unsubscribe();
   }, [load]);
+
+  useEffect(() => {
+    if (!token) { setGarminStatus(null); return; }
+    void fetch('/api/garmin/credentials', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).then(setGarminStatus).catch(() => setGarminStatus(null));
+  }, [token]);
+
+  const authenticate = async (event: React.FormEvent) => {
+    event.preventDefault(); setAuthBusy(true); setAuthMessage(""); setError("");
+    try {
+      const auth = supabaseBrowser();
+      const result = authMode === "signup"
+        ? await auth.auth.signUp({ email: email.trim(), password, options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin } })
+        : await auth.auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) throw result.error;
+      if (!result.data.session) setAuthMessage("Controlla la tua email per confermare l’account, poi accedi.");
+      else { setToken(result.data.session.access_token); await load(result.data.session.access_token); }
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setAuthBusy(false); }
+  };
+
+  const resetPassword = async () => {
+    setAuthBusy(true); setAuthMessage(""); setError("");
+    try {
+      if (!email.trim()) throw new Error("Inserisci prima il tuo indirizzo email.");
+      const { error } = await supabaseBrowser().auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+      if (error) throw error;
+      setAuthMessage("Se l’indirizzo è registrato, riceverai un link per reimpostare la password.");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setAuthBusy(false); }
+  };
+
+  const changePassword = async (event: React.FormEvent) => {
+    event.preventDefault(); setAuthBusy(true); setAuthMessage("");
+    try { const { error } = await supabaseBrowser().auth.updateUser({ password: newPassword }); if (error) throw error; setRecoveryMode(false); setNewPassword(""); setAuthMessage("Password aggiornata."); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setAuthBusy(false); }
+  };
+
+  const saveGarmin = async (event: React.FormEvent) => {
+    event.preventDefault(); setGarminMessage("Verifica e salvataggio della connessione…");
+    try {
+      const r = await fetch('/api/garmin/credentials', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: garminKey }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Errore ${r.status}`);
+      setGarminStatus(j); setGarminKey(""); setGarminMessage("Garmin collegato.");
+    } catch (e) { setGarminMessage(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const signOut = async () => { await supabaseBrowser().auth.signOut({ scope: 'local' }); setToken(""); setData(null); setPaceReport(null); };
 
   const sync = async () => {
     setBusy(true);
@@ -203,7 +262,7 @@ export default function Dashboard() {
     try {
       let total = 0, pages = 0, finished = false;
       while (!finished && pages < 100) {
-        const r = await fetch("/api/sync", { method: "POST", headers: { "X-API-Key": key } });
+        const r = await fetch("/api/sync", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
         const j = await r.json();
         if (!r.ok || !j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
         total += Number(j.imported ?? 0); pages++;
@@ -213,7 +272,7 @@ export default function Dashboard() {
       if (!finished) setSyncMessage("Importazione in pausa dopo 100 pagine. Premi di nuovo per continuare.");
     } catch (e) {
       setSyncMessage(`Sync non completato: ${e instanceof Error ? e.message : String(e)}`);
-    } finally { await load(key); }
+    } finally { await load(token); }
   };
 
   const importDetails = async (retryFailed = false) => {
@@ -221,7 +280,7 @@ export default function Dashboard() {
     try {
       let retry = retryFailed, batches = 0, result: any;
       do {
-        const r = await fetch("/api/pace/import", { method: "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" }, body: JSON.stringify({ retryFailed: retry }) });
+        const r = await fetch("/api/pace/import", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ retryFailed: retry }) });
         retry = false;
         result = await r.json();
         if (!r.ok || !result.ok) throw new Error(result.error ?? `HTTP ${r.status}`);
@@ -230,39 +289,35 @@ export default function Dashboard() {
       } while (!result.done && batches < 1000);
       if (result?.done) setPaceMessage(`Dettagli FIT completati. ${result.errors} corse senza FIT leggibile; apri gli errori per i dettagli.`);
       else setPaceMessage("Importazione in pausa dopo 1.000 gruppi. Premi Continua per riprendere.");
-      await load(key);
-      await requestPaceAnalysis(key);
+      await load(token);
+      await requestPaceAnalysis(token);
     } catch (e) { setPaceError(e instanceof Error ? e.message : String(e)); }
     finally { setPaceBusy(false); }
   };
 
-  if (!data) {
+  if (!authReady) return <main className="wrap"><p>Caricamento…</p></main>;
+  if (recoveryMode) return <><style>{styles}</style><main className="wrap"><h1>Imposta una nuova password</h1><form onSubmit={changePassword} style={{ maxWidth: 420, display: "grid", gap: 10 }}><input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Nuova password (almeno 8 caratteri)" minLength={8} required /><button disabled={authBusy}>{authBusy ? "Salvataggio…" : "Aggiorna password"}</button></form>{error && <p className="error">{error}</p>}</main></>;
+  if (!token) {
     return (
       <>
         <style>{styles}</style>
         <main className="wrap">
           <h1>Running Intelligence</h1>
-          <p>Inserisci la password di accesso.</p>
-          <input
-            type="password"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder="Password"
-            style={{ width: "100%", maxWidth: 420 }}
-          />
-          <p>
-            <button
-              disabled={!key || busy}
-              onClick={() => void load(key)}
-            >
-              {busy ? "Caricamento…" : "Entra"}
-            </button>
-          </p>
+          <p>Accedi al tuo profilo oppure creane uno nuovo. Corse e connessione Garmin restano separate per ogni account.</p>
+          <form onSubmit={authenticate} style={{ maxWidth: 420, display: "grid", gap: 10 }}>
+            {authMode === "signup" && <input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Nome" autoComplete="name" required />}
+            <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" autoComplete="email" required />
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (almeno 8 caratteri)" autoComplete={authMode === "signup" ? "new-password" : "current-password"} minLength={8} required />
+            <button disabled={authBusy}>{authBusy ? "Attendi…" : authMode === "signup" ? "Crea account" : "Accedi"}</button>
+          </form>
+          <p><button className="linkbutton" onClick={() => { setAuthMode(authMode === "login" ? "signup" : "login"); setError(""); setAuthMessage(""); }}>{authMode === "login" ? "Crea un nuovo account" : "Ho già un account"}</button>{authMode === "login" && <button className="linkbutton" onClick={() => void resetPassword()} disabled={authBusy}>Reimposta password</button>}</p>
+          {authMessage && <p className="muted">{authMessage}</p>}
           {error && <p className="error">{error}</p>}
         </main>
       </>
     );
   }
+  if (!data) return <><style>{styles}</style><main className="wrap"><h1>Running Intelligence</h1><p>{error || "Caricamento dei tuoi dati…"}</p><button className="linkbutton" onClick={() => void signOut()}>Esci</button></main></>;
 
   const activities: Activity[] = data.recent ?? [];
   const weeklyBreakdown: any[] = data.weeklyBreakdown ?? [];
@@ -300,6 +355,7 @@ export default function Dashboard() {
             <h1 style={{ margin: "0 0 4px" }}>{data.displayName || "Running Intelligence"}</h1>
             <div className="muted">Running Intelligence</div>
           </div>
+          <button className="linkbutton" onClick={() => void signOut()}>Esci</button>
         </header>
 
         <div className="dashboard-top">
@@ -460,6 +516,18 @@ export default function Dashboard() {
           })()}
         </section>
 
+        <h2 id="account">Il tuo account Garmin</h2>
+        <section className="card">
+          <p className="muted" style={{ marginTop: 0 }}>{garminStatus?.connected ? "Connessione Garmin attiva per questo account." : "Collega il tuo account Garmin per importare le tue corse. Ogni account Running Intelligence usa una connessione Garmin separata."}</p>
+          {garminStatus?.source === "legacy" && <p className="muted">Connessione già presente sul profilo proprietario.</p>}
+          <form onSubmit={saveGarmin} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <input type="password" value={garminKey} onChange={e => setGarminKey(e.target.value)} placeholder="Chiave personale Garmin" autoComplete="new-password" style={{ minWidth: 260, maxWidth: 480, flex: "1 1 260px", background: "#0b0d10", color: "#e8eaed" }} />
+            <button disabled={!garminKey.trim()}>{garminStatus?.connected ? "Aggiorna connessione" : "Collega Garmin"}</button>
+            {garminStatus?.source === "account" && <button type="button" className="linkbutton" onClick={async () => { const r = await fetch('/api/garmin/credentials', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); const j = await r.json(); if (r.ok) { setGarminStatus(j); setGarminMessage("Connessione rimossa."); } else setGarminMessage(j.error ?? "Errore nel rimuovere la connessione."); }}>Rimuovi</button>}
+          </form>
+          {garminMessage && <p className="muted">{garminMessage}</p>}
+        </section>
+
         <section id="pace-analysis">
           <h2>Analisi del passo scelto</h2>
           <section className="card">
@@ -469,8 +537,8 @@ export default function Dashboard() {
             <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
               <label>Da <input className="pace-input" aria-label="Passo minimo" value={paceMin} onChange={(e) => setPaceMin(e.target.value)} /></label>
               <label>A <input className="pace-input" aria-label="Passo massimo" value={paceMax} onChange={(e) => setPaceMax(e.target.value)} /></label>
-              <button className="linkbutton" onClick={() => { setPaceMin("4:25"); setPaceMax("4:45"); void requestPaceAnalysis(key, "4:25", "4:45"); }}>Maratona 4:25–4:45</button>
-              <button disabled={paceBusy} onClick={() => void requestPaceAnalysis(key)}>{paceBusy ? "Analisi…" : "Analizza intervallo"}</button>
+              <button className="linkbutton" onClick={() => { setPaceMin("4:25"); setPaceMax("4:45"); void requestPaceAnalysis(token, "4:25", "4:45"); }}>Maratona 4:25–4:45</button>
+              <button disabled={paceBusy} onClick={() => void requestPaceAnalysis(token)}>{paceBusy ? "Analisi…" : "Analizza intervallo"}</button>
               <button className="linkbutton" disabled={paceBusy} onClick={() => void importDetails(false)}>Importa campioni FIT</button>
               {(paceSummary?.errors ?? 0) > 0 && <button className="linkbutton" disabled={paceBusy} onClick={() => void importDetails(true)}>Riprova FIT non riusciti</button>}
             </div>

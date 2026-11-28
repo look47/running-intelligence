@@ -1,5 +1,6 @@
-import { db, OWNER } from './db';
+import { db } from './db';
 import { GarminHttpSource, type GarminSource } from './garmin/client';
+import { garminApiKeyForUser } from './garmin/credentials';
 import { decodeGarminActivity } from './garmin/fit';
 
 const LIMIT = 100, sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -14,14 +15,14 @@ const ymd = (d: Date) => d.toISOString().slice(0, 10);
  * Backfill (until complete): resumable full-history import in pages of 100.
  * Afterwards: incremental, last 21 days each run (overlap catches edits). Upserts on (user, garmin id): duplicate-safe.
  */
-export async function runSync(source: GarminSource = new GarminHttpSource(), maxPages = 5) {
+export async function runSync(user: string, source?: GarminSource, maxPages = 5) {
   let logId: string | undefined;
   let imported = 0;
   const step = (name: string, error: { message: string } | null) => { if (error) throw new Error(`[${name}] ${error.message}`); };
   try {
-    const sb = db(), user = OWNER();
+    const sb = db(), garmin = source ?? new GarminHttpSource(await garminApiKeyForUser(user));
     const ins = await sb.from('sync_logs').insert({ user_id: user, kind: 'activities', status: 'running' }).select('id').single();
-    step('write sync_logs (check SUPABASE_URL, secret key, OWNER_USER_ID matches profiles)', ins.error);
+    step('write sync_logs', ins.error);
     logId = ins.data!.id;
     const bfr = await sb.from('sync_logs').select('id,status,imported').eq('user_id', user).eq('kind', 'backfill-all').limit(1);
     step('read backfill state', bfr.error);
@@ -30,7 +31,7 @@ export async function runSync(source: GarminSource = new GarminHttpSource(), max
     let offset = backfilling ? bf?.imported ?? 0 : 0, done = !backfilling;
     const startDate = backfilling ? '2000-01-01' : ymd(new Date(Date.now() - 21 * 864e5)), endDate = ymd(new Date(Date.now() + 864e5));
     for (let p = 0; p < maxPages; p++) {
-      const items = await retry(() => source.fetchActivities({ startDate, endDate, start: offset, limit: LIMIT }));
+      const items = await retry(() => garmin.fetchActivities({ startDate, endDate, start: offset, limit: LIMIT }));
       const seen = new Set<string>();
       const rows = items.filter(a => a.start_time && !seen.has(a.garmin_activity_id) && seen.add(a.garmin_activity_id)).map(a => ({ ...a, user_id: user }));
       if (rows.length) {
@@ -55,8 +56,8 @@ export async function runSync(source: GarminSource = new GarminHttpSource(), max
 }
 
 /** Imports FIT lap summaries and second-level pace samples for a small resumable batch. */
-export async function importActivityDetails(maxActivities = 3, retryFailed = false) {
-  const sb = db(), user = OWNER(), source = new GarminHttpSource();
+export async function importActivityDetails(user: string, maxActivities = 3, retryFailed = false) {
+  const sb = db(), source = new GarminHttpSource(await garminApiKeyForUser(user));
   if (retryFailed) {
     const reset = await sb.from('activities').update({ detail_status: 'pending', detail_error: null })
       .eq('user_id', user).eq('detail_status', 'error').or('sport.is.null,sport.ilike.%run%');

@@ -30,13 +30,17 @@ export function mapActivity(a: Record<string, any>): RawActivity {
 export class GarminHttpSource implements GarminSource {
   private token?: { value: string; exp: number };
   private f: typeof fetch;
-  constructor(f: typeof fetch = fetch) { this.f = f; }
+  private apiKey: string;
+  constructor(apiKeyOrFetch: string | typeof fetch = need('GARMIN_PERSONAL_API_KEY'), f: typeof fetch = fetch) {
+    if (typeof apiKeyOrFetch === 'function') { this.apiKey = need('GARMIN_PERSONAL_API_KEY'); this.f = apiKeyOrFetch; }
+    else { this.apiKey = apiKeyOrFetch; this.f = f; }
+  }
 
   private async getToken(force = false) {
     const now = Date.now() / 1000;
     if (!force && this.token && this.token.exp - now > 3600) return this.token.value;
     const res = await this.f(`${BASE()}/personalapitoken-service/personal-api/personal-api-key/token`,
-      { method: 'POST', headers: { Authorization: `ApiKey ${need('GARMIN_PERSONAL_API_KEY')}` } });
+      { method: 'POST', headers: { Authorization: `ApiKey ${this.apiKey}` } });
     if (!res.ok) throw new Error(`Garmin token exchange failed (${res.status}); key may be expired or deleted`);
     const text = (await res.text()).trim();
     let value = text;

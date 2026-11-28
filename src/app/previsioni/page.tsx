@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { supabaseBrowser } from "@/lib/supabase-browser";
 
 const styles = `
 *{box-sizing:border-box}body{margin:0;background:#0b0d10;color:#e8eaed;font-family:system-ui}.wrap{max-width:1120px;margin:auto;padding:24px}a{color:#9cc4ff}.muted{color:#9aa5b4;font-size:13px}.error{color:#ff929d}.card{background:#161a20;border:1px solid #29313c;border-radius:12px;padding:16px;margin:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.target{color:#9aa5b4;font-size:13px;text-transform:uppercase}.time{font-size:25px;font-weight:750;margin:5px 0}.band{font-size:16px}.badge{display:inline-block;border:1px solid #394454;border-radius:999px;padding:4px 9px;font-size:12px;margin:4px 0}.alta{color:#8be0aa}.media{color:#f3d27b}.bassa{color:#ffad9e}.clickcard{display:block;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}.clickcard:hover{border-color:#5685d8;transform:translateY(-1px)}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;text-align:left;border-bottom:1px solid #29313c}tr:hover{background:#1c2430}.tablewrap{overflow-x:auto}details{cursor:pointer}summary{color:#9cc4ff}.nav{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 20px}input,button{padding:11px;border-radius:8px;border:1px solid #394454;font:inherit}input{background:#0b0d10;color:#e8eaed}button{background:#2563eb;color:white;border:0;cursor:pointer}
@@ -17,14 +18,15 @@ const pace = (d: number, t: number) => {
 };
 
 export default function PredictionsPage() {
-  const [data, setData] = useState<any>(null), [error, setError] = useState("Caricamento…"), [key, setKey] = useState("");
+  const [data, setData] = useState<any>(null), [error, setError] = useState("Caricamento…"), [hasSession, setHasSession] = useState(false);
   useEffect(() => {
-    const k = sessionStorage.getItem("ri_key") || "";
-    setKey(k);
-    if (!k) { setError("Accedi prima dalla dashboard Running Intelligence."); return; }
-    fetch("/api/coach/context", { headers: { "X-API-Key": k } })
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Errore ${r.status}`); setData(j); setError(""); })
-      .catch(e => setError(e instanceof Error ? e.message : String(e)));
+    void supabaseBrowser().auth.getSession().then(({ data: sessionData }) => {
+      const token = sessionData.session?.access_token;
+      setHasSession(!!token);
+      if (!token) { setError("Accedi dalla dashboard per vedere le tue previsioni."); return; }
+      return fetch("/api/coach/context", { headers: { Authorization: `Bearer ${token}` } })
+        .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Errore ${r.status}`); setData(j); setError(""); });
+    }).catch(e => setError(e instanceof Error ? e.message : String(e)));
   }, []);
 
   const predictions = data?.raceDistancePredictions ?? [];
@@ -37,7 +39,7 @@ export default function PredictionsPage() {
     <nav className="nav"><a href="/">← Dashboard</a><a href="/#pace-analysis">Analisi del passo</a><a href="#sessions">Corse considerate</a><a href="#method">Metodo e affidabilità</a></nav>
     <h1>Previsioni di gara</h1>
     <p className="muted">Una curva unica da un’ancora recente · {count} attività · periodo: {period}</p>
-    {!data && <section className="card">{error}{!key && <> <a href="/">Vai alla dashboard per accedere.</a></>}</section>}
+    {!data && <section className="card">{error}{!hasSession && <> <a href="/"> Vai alla dashboard per accedere.</a></>}</section>}
     {data && <>
       <div className="grid">{predictions.map((item: any) => {
         const p = item.prediction;

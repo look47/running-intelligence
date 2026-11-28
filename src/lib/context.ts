@@ -1,8 +1,8 @@
-import { db, OWNER } from './db';
+import { db } from './db';
 import { weeklyKm, weeklyActivityBreakdown, avg, loadMetrics, intensityDistribution, conservativeWorkout, predictRaces, predictDistanceTargets, isLongRun, decoupling, type Act } from './analytics';
 
-export async function buildContext() {
-  const sb = db(), user = OWNER();
+export async function buildContext(user: string) {
+  const sb = db();
   const [{ data: prof }, { data: sync }, { data: backfill }, { data: race }, { data: authUser }] = await Promise.all([
     sb.from('profiles').select('max_hr').eq('id', user).maybeSingle(),
     sb.from('sync_logs').select('status,started_at,finished_at,imported,error').eq('user_id', user).eq('kind', 'activities').order('started_at', { ascending: false }).limit(1),
