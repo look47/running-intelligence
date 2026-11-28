@@ -77,7 +77,7 @@ summary{cursor:pointer;color:#8db8ff}
 .week-empty{height:3px;width:min(100%,38px);padding:0!important;background:#596273!important}
 .week-label{font-size:10px;color:#9aa5b4;white-space:nowrap;margin-top:6px}.week-selected{border-color:#394454;background:#13171c}
 .week-activities{display:flex;flex-direction:column;gap:6px;margin-top:10px}.week-run{padding:7px 9px!important;background:#1c222a!important;border:1px solid #333c48!important;color:#dce2e9!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#76869b!important}
-.intensity-table{width:100%;table-layout:fixed;text-align:center;margin-top:10px}.intensity-table th{font-size:11px;color:#9aa5b4;text-transform:uppercase}.intensity-table td{font-size:18px;font-weight:650}
+.intensity-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px}.intensity-item{min-width:0;text-align:center;padding:10px 3px;background:#202a38;border-radius:8px}.intensity-item span{display:block;font-size:clamp(9px,2.7vw,11px);line-height:1.2;color:#aab6c5;text-transform:uppercase;letter-spacing:.02em;white-space:normal}.intensity-item strong{display:block;margin-top:7px;font-size:clamp(12px,3.5vw,18px);line-height:1.15;white-space:nowrap}.intensity-item small{font-size:.7em;font-weight:500;color:#aab6c5}
 .year-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
 .month-tile{min-height:102px;text-align:left;padding:13px;background:#1b222b;border:1px solid #303b48;color:#e8eaed;transition:background .15s,border-color .15s,transform .15s}
 .month-tile:hover{background:#222d39;border:1px solid #7291b8;transform:translateY(-2px)}.month-tile.selected{background:#263545;border:1px solid #8db8ff}
@@ -397,7 +397,11 @@ export default function Dashboard() {
 
           <div className="card">
             <div className="label">Distribuzione km per FC media</div>
-            <table className="intensity-table" aria-label="Chilometri per intensità cardiaca"><thead><tr><th>Facile</th><th>Moderato</th><th>Soglia</th></tr></thead><tbody><tr><td>{num(data.intensityKm28d.easy)} km</td><td>{num(data.intensityKm28d.moderate)} km</td><td>{num(data.intensityKm28d.threshold)} km</td></tr></tbody></table>
+            <div className="intensity-grid" role="group" aria-label="Chilometri per intensità cardiaca">
+              <div className="intensity-item"><span>Facile</span><strong>{num(data.intensityKm28d.easy)} <small>km</small></strong></div>
+              <div className="intensity-item"><span>Moderato</span><strong>{num(data.intensityKm28d.moderate)} <small>km</small></strong></div>
+              <div className="intensity-item"><span>Soglia</span><strong>{num(data.intensityKm28d.threshold)} <small>km</small></strong></div>
+            </div>
             <div className="muted">
               Facile / moderato / soglia · ultime 4 settimane
             </div>
