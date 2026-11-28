@@ -61,6 +61,38 @@ export function decoupling(splits: Split[]) {
 export const isLongRun = (a: Act) => a.distanceM >= 18000 || a.durationS >= 5400;
 
 export interface Effort { distanceM: number; timeS: number; date: string }
+export interface DistancePrediction {
+  distanceM: number; timeLowS: number; timeMidS: number; timeHighS: number;
+  reliability: number; reliabilityLabel: 'bassa' | 'media' | 'alta';
+  basis: { id: string; date: string; name: string; distanceM: number; timeS: number };
+}
+const RACE_TARGETS = [
+  { key: '1 km', distanceM: 1000 }, { key: '5 km', distanceM: 5000 },
+  { key: '10 km', distanceM: 10000 }, { key: '21 km', distanceM: 21097.5 },
+  { key: '30 km', distanceM: 30000 }, { key: '42 km', distanceM: 42195 },
+] as const;
+/** Indicative Riegel projections. Bands are display ranges capped at 1% total width, not statistical confidence intervals. */
+export function predictDistanceTargets(efforts: (Effort & { id: string; name: string })[], avgWeeklyKm: number, now = new Date()) {
+  const recent = efforts.filter(e => e.distanceM > 0 && e.timeS > 0 && now.getTime() - new Date(e.date).getTime() >= 0 && now.getTime() - new Date(e.date).getTime() <= 84 * DAY);
+  return RACE_TARGETS.map(target => {
+    const pool = recent.filter(e => e.distanceM >= target.distanceM * 0.18 && e.distanceM <= target.distanceM * 5);
+    if (!pool.length) return { ...target, prediction: null, unavailable: 'Nessuna corsa utilizzabile nelle ultime 12 settimane.' };
+    // Use the strongest pace in the recent comparable pool; this may be a training activity, not an all-out race.
+    const basis = pool.reduce((best, e) => e.timeS / e.distanceM < best.timeS / best.distanceM ? e : best);
+    const mid = basis.timeS * (target.distanceM / basis.distanceM) ** (target.distanceM >= 30000 ? 1.07 : 1.06);
+    const ageDays = Math.max(0, (now.getTime() - new Date(basis.date).getTime()) / DAY);
+    const closeness = Math.exp(-Math.abs(Math.log(target.distanceM / basis.distanceM)));
+    const sampleBonus = Math.min(10, Math.max(0, recent.length - 1) * 2);
+    const volumeBonus = target.distanceM >= 21000 ? Math.min(10, avgWeeklyKm / 6) : 5;
+    const reliability = Math.round(Math.max(15, Math.min(90, 45 + closeness * 25 + sampleBonus + volumeBonus - ageDays / 8)));
+    const reliabilityLabel = reliability >= 75 ? 'alta' : reliability >= 55 ? 'media' : 'bassa';
+    return { ...target, prediction: {
+      distanceM: target.distanceM, timeLowS: mid * 0.995, timeMidS: mid, timeHighS: mid * 1.005,
+      reliability, reliabilityLabel,
+      basis: { id: basis.id, date: basis.date, name: basis.name, distanceM: basis.distanceM, timeS: basis.timeS },
+    } satisfies DistancePrediction };
+  });
+}
 const TARGETS = { '5K': 5000, '10K': 10000, Half: 21097.5, Marathon: 42195 } as const;
 export interface Prediction { low: number; mid: number; high: number; confidence: 'low' | 'medium'; basis: string }
 /** Riegel-based ranges from efforts in the last 12 weeks. Marathon needs a >=10K effort and ~weekly volume; never from 5K alone. */

@@ -275,6 +275,12 @@ export default function Dashboard() {
           </button>
         </header>
 
+        <a href="/previsioni" className="card clickcard" style={{ display: "block", marginTop: 14 }}>
+          <div className="label">Previsioni di gara</div>
+          <div className="value" style={{ fontSize: 20 }}>Apri le stime da 1 a 42 km →</div>
+          <div className="muted">Tempi, intervallo massimo 1%, affidabilità e corse di riferimento</div>
+        </a>
+
         {syncMessage && <p className="muted">{syncMessage}</p>}
 
         {data.activeRace && (
