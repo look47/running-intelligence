@@ -216,11 +216,21 @@ export default function Dashboard() {
     event.preventDefault(); setAuthBusy(true); setAuthMessage(""); setError("");
     try {
       const auth = supabaseBrowser();
-      const result = authMode === "signup"
-        ? await auth.auth.signUp({ email: email.trim(), password, options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin } })
-        : await auth.auth.signInWithPassword({ email: email.trim(), password });
+      if (authMode === "signup") {
+        const response = await fetch("/api/auth/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: email.trim(), displayName: fullName.trim(), password }),
+        });
+        const created = await response.json();
+        if (!response.ok) throw new Error(created.error ?? "Non è stato possibile creare l’account.");
+      }
+      const loginEmail = email.trim().includes("@")
+        ? email.trim()
+        : `${email.trim().toLowerCase()}@users.running-intelligence.app`;
+      const result = await auth.auth.signInWithPassword({ email: loginEmail, password });
       if (result.error) throw result.error;
-      if (!result.data.session) setAuthMessage("Controlla la tua email per confermare l’account, poi accedi.");
+      if (!result.data.session) setAuthMessage("Accesso non completato. Riprova.");
       else { setToken(result.data.session.access_token); await load(result.data.session.access_token); }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setAuthBusy(false); }
@@ -229,7 +239,7 @@ export default function Dashboard() {
   const resetPassword = async () => {
     setAuthBusy(true); setAuthMessage(""); setError("");
     try {
-      if (!email.trim()) throw new Error("Inserisci prima il tuo indirizzo email.");
+      if (!email.trim().includes("@")) throw new Error("Per reimpostare la password serve l’email dell’account.");
       const { error } = await supabaseBrowser().auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
       if (error) throw error;
       setAuthMessage("Se l’indirizzo è registrato, riceverai un link per reimpostare la password.");
@@ -303,11 +313,11 @@ export default function Dashboard() {
         <style>{styles}</style>
         <main className="wrap">
           <h1>Running Intelligence</h1>
-          <p>Accedi al tuo profilo oppure creane uno nuovo. Corse e connessione Garmin restano separate per ogni account.</p>
+          <p>Accedi con nome utente e password. Ogni account ha corse e collegamento Garmin separati.</p>
           <form onSubmit={authenticate} style={{ maxWidth: 420, display: "grid", gap: 10 }}>
             {authMode === "signup" && <input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Nome" autoComplete="name" required />}
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" autoComplete="email" required />
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (almeno 8 caratteri)" autoComplete={authMode === "signup" ? "new-password" : "current-password"} minLength={8} required />
+            <input value={email} onChange={e => setEmail(e.target.value)} placeholder={authMode === "signup" ? "Nome utente" : "Nome utente o email"} autoComplete="username" required />
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (almeno 6 caratteri)" autoComplete={authMode === "signup" ? "new-password" : "current-password"} minLength={6} required />
             <button disabled={authBusy}>{authBusy ? "Attendi…" : authMode === "signup" ? "Crea account" : "Accedi"}</button>
           </form>
           <p><button className="linkbutton" onClick={() => { setAuthMode(authMode === "login" ? "signup" : "login"); setError(""); setAuthMessage(""); }}>{authMode === "login" ? "Crea un nuovo account" : "Ho già un account"}</button>{authMode === "login" && <button className="linkbutton" onClick={() => void resetPassword()} disabled={authBusy}>Reimposta password</button>}</p>
@@ -665,3 +675,4 @@ export default function Dashboard() {
     </>
   );
 }
+

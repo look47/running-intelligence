@@ -1,6 +1,10 @@
 -- Keep every existing activity under its current profile; only new auth users get an empty profile.
 alter table public.profiles add column if not exists display_name text;
+alter table public.profiles add column if not exists username text;
 alter table public.garmin_credentials add column if not exists api_key_encrypted text;
+
+create unique index if not exists profiles_username_ci_unique
+  on public.profiles (lower(username)) where username is not null;
 
 create or replace function public.create_profile_for_auth_user()
 returns trigger
@@ -9,13 +13,15 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, display_name)
+  insert into public.profiles (id, display_name, username)
   values (
     new.id,
-    nullif(trim(coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name', '')), '')
+    nullif(trim(coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name', '')), ''),
+    nullif(lower(trim(new.raw_user_meta_data ->> 'username')), '')
   )
   on conflict (id) do update set
-    display_name = coalesce(public.profiles.display_name, excluded.display_name);
+    display_name = coalesce(public.profiles.display_name, excluded.display_name),
+    username = coalesce(public.profiles.username, excluded.username);
   return new;
 end;
 $$;
@@ -77,3 +83,4 @@ grant select on public.profiles, public.activities, public.activity_laps, public
   public.planned_workouts, public.workout_recommendations, public.coach_conversations,
   public.coach_messages, public.sync_logs, public.performance_estimates, public.race_results
   to authenticated;
+
