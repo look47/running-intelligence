@@ -63,12 +63,13 @@ summary{cursor:pointer;color:#8db8ff}
 .week-card{background:radial-gradient(ellipse at 88% 4%,rgba(59,130,246,.2),transparent 37%),linear-gradient(145deg,#171d27,#12161c);overflow:hidden}
 .week-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end;gap:clamp(4px,1vw,12px);height:220px;padding:18px 8px 0;border-bottom:1px solid #394454;background:repeating-linear-gradient(to top,transparent 0,transparent 53px,rgba(148,163,184,.1) 54px,transparent 55px)}
 .week-column{height:100%;min-width:0;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:7px}
-.week-bar{padding:0!important;width:100%;min-width:0;display:flex;align-items:end;justify-content:center;background:transparent!important}
+.week-bar{padding:0!important;width:100%;height:100%;flex:1;min-width:0;display:flex;align-items:end;justify-content:center;background:transparent!important}
 .week-bar-fill{display:block;width:min(100%,42px);min-height:5px;border-radius:10px 10px 3px 3px;background:linear-gradient(180deg,#70d6c3,#438bda);box-shadow:0 5px 18px rgba(45,130,210,.18);transition:height .25s,filter .15s,transform .15s}
 .week-bar:hover .week-bar-fill{filter:brightness(1.2);transform:scaleX(1.08)}
 .week-bar[aria-pressed="true"] .week-bar-fill{background:linear-gradient(180deg,#ffe08a,#ff9f62);box-shadow:0 0 0 2px #ffca75,0 8px 24px rgba(255,159,98,.24)}
 .week-label{font-size:10px;color:#9aa5b4;white-space:nowrap}.week-selected{border-color:#53677f;background:linear-gradient(145deg,#1b2430,#14191f)}
 .week-activities{display:flex;flex-wrap:wrap;gap:8px}.week-run{padding:9px 12px!important;border-radius:999px!important;background:#202b37!important;border:1px solid #354454!important;color:#dbe9f8!important;text-decoration:none;font-size:13px}.week-run:hover{border-color:#69cdbb!important}
+@media(max-width:560px){.week-chart{gap:3px;padding-inline:2px;height:190px}.week-label{font-size:9px}.week-column:nth-child(even) .week-label{visibility:hidden}.week-bar-fill{width:min(100%,22px)}}
 `;
 
 const parsePace = (v: string) => {
@@ -398,9 +399,7 @@ export default function Dashboard() {
               "Non è disponibile un suggerimento."}
           </p>
           <div className="muted">
-            {data.fallbackWorkout?.reason ?? ""} · Suggerimento automatico
-            prudenziale basato sui riepiloghi delle attività, non sostituisce
-            un piano personalizzato.
+            {data.fallbackWorkout?.reason ?? ""} · Suggerimento automatico basato sui riepiloghi delle attività.
           </div>
         </section>
 
