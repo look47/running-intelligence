@@ -256,9 +256,18 @@ export default function Dashboard() {
   const resetPassword = async () => {
     setAuthBusy(true); setAuthMessage(""); setError("");
     try {
-      if (!email.trim().includes("@")) throw new Error("Per reimpostare la password serve l’email dell’account.");
-      const { error } = await supabaseBrowser().auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
-      if (error) throw error;
+      if (email.trim().includes("@")) {
+        const { error } = await supabaseBrowser().auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+        if (error) throw error;
+      } else {
+        const response = await fetch("/api/auth/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: email.trim() }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? "Non è stato possibile inviare il ripristino.");
+      }
       setAuthMessage("Se l’indirizzo è registrato, riceverai un link per reimpostare la password.");
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setAuthBusy(false); }
