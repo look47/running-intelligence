@@ -225,13 +225,30 @@ export default function Dashboard() {
         const created = await response.json();
         if (!response.ok) throw new Error(created.error ?? "Non è stato possibile creare l’account.");
       }
-      const loginEmail = email.trim().includes("@")
-        ? email.trim()
-        : `${email.trim().toLowerCase()}@users.running-intelligence.app`;
-      const result = await auth.auth.signInWithPassword({ email: loginEmail, password });
-      if (result.error) throw result.error;
-      if (!result.data.session) setAuthMessage("Accesso non completato. Riprova.");
-      else { setToken(result.data.session.access_token); await load(result.data.session.access_token); }
+      if (authMode === "login" && !email.trim().includes("@")) {
+        const response = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: email.trim(), password }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.session) throw new Error(result.error ?? "Nome utente o password non corretti.");
+        const { data: signedIn, error: sessionError } = await auth.auth.setSession({
+          access_token: result.session.access_token,
+          refresh_token: result.session.refresh_token,
+        });
+        if (sessionError) throw sessionError;
+        const accessToken = signedIn.session?.access_token ?? result.session.access_token;
+        setToken(accessToken); await load(accessToken);
+      } else {
+        const loginEmail = email.trim().includes("@")
+          ? email.trim()
+          : `${email.trim().toLowerCase()}@users.running-intelligence.app`;
+        const result = await auth.auth.signInWithPassword({ email: loginEmail, password });
+        if (result.error) throw result.error;
+        if (!result.data.session) setAuthMessage("Accesso non completato. Riprova.");
+        else { setToken(result.data.session.access_token); await load(result.data.session.access_token); }
+      }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setAuthBusy(false); }
   };
